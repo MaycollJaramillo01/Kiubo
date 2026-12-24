@@ -1,0 +1,9 @@
+---
+import Base from '../plantillas/Base.astro';
+import Creacion from '../pantallas/Creacion.tsx';
+import { listarArticulos } from '../lib/conocimiento.ts';
+import { leerAgente } from '../lib/datos.ts';
+import { marco } from '../lib/marco.ts';
+import { conexion } from '../lib/nvidia.ts';
+---
+<Base titulo="Creación del agente"><Creacion client:load marco={marco('/agente')} inicial={leerAgente()} conexion={conexion()} parte={Astro.url.searchParams.get('parte')} sabe={listarArticulos().some((a) => a.activo)} /></Base>

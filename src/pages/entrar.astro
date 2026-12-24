@@ -1,0 +1,7 @@
+---
+import Base from '../plantillas/Base.astro';
+import Entrar from '../pantallas/Entrar.tsx';
+import { GALLETA, hayClaveDeAcceso, sesionValida } from '../lib/sesion.ts';
+if (sesionValida(Astro.cookies.get(GALLETA)?.value)) return Astro.redirect('/');
+---
+<Base titulo="Entrar"><Entrar client:load falta={!hayClaveDeAcceso()} /></Base>

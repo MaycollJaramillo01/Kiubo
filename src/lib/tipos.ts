@@ -1,0 +1,165 @@
+// Datos que comparten el servidor y las pantallas.
+export const ETAPAS = [
+  { id: 'nuevo', nombre: 'Nuevo' },
+  { id: 'contactado', nombre: 'Contactado' },
+  { id: 'propuesta', nombre: 'Propuesta' },
+  { id: 'ganado', nombre: 'Ganado' },
+] as const;
+export type Etapa = (typeof ETAPAS)[number]['id'];
+
+export const TONOS = [
+  { value: 'cercano', label: 'Cercano', detalle: 'Con calidez y frases sencillas.' },
+  { value: 'profesional', label: 'Profesional', detalle: 'Con respeto y precisión.' },
+  { value: 'directo', label: 'Directo', detalle: 'Va al grano: responde primero y explica después.' },
+] as const;
+export type Tono = (typeof TONOS)[number]['value'];
+
+// «detalle» se lee en pantalla; «orden» es lo que lee el agente.
+export const OBJETIVOS = [
+  { value: 'dudas', label: 'Resolver dudas', detalle: 'Que la persona se vaya con su pregunta respondida.', orden: 'Resolver la duda de la persona con claridad.' },
+  { value: 'datos', label: 'Conseguir clientes', detalle: 'Averigua qué busca y guarda sus datos para que tu equipo le escriba.', orden: 'Entender qué busca la persona y conseguir sus datos para que el equipo le dé seguimiento.' },
+  { value: 'citas', label: 'Reservar citas', detalle: 'Lleva la conversación hasta dejar una cita en el calendario.', orden: 'Llevar la conversación hasta reservar una cita.' },
+  { value: 'ventas', label: 'Vender', detalle: 'Ayuda a elegir y le pasa el pedido a tu equipo.', orden: 'Ayudar a la persona a elegir y dejar su pedido listo para el equipo. No cobras ni confirmas pagos.' },
+] as const;
+export const TRATOS = [
+  { value: 'tu', label: 'Tú', orden: 'Tutea siempre: «¿qué buscas?», «te ayudo», «tu pedido». Nunca digas «usted», «le» ni «su», aunque la persona te hable de usted.' },
+  { value: 'usted', label: 'Usted', orden: 'Habla siempre de usted: «¿qué busca?», «le ayudo», «su pedido». Nunca tutees, aunque la persona te tutee.' },
+  { value: 'vos', label: 'Vos', orden: 'Habla siempre de vos: «¿qué buscás?», «te ayudo», «podés». Nunca digas «usted» ni «tú», aunque la persona lo haga.' },
+] as const;
+export const LARGOS = [
+  { value: 'corto', label: 'Cortas', detalle: 'Una o dos frases.' },
+  { value: 'medio', label: 'Normales', detalle: 'De 2 a 4 líneas.' },
+  { value: 'largo', label: 'Detalladas', detalle: 'Hasta dos párrafos cuando haga falta.' },
+] as const;
+export const PIDE = [
+  { value: 'no', label: 'No lo pide' },
+  { value: 'opcional', label: 'Si quiere darlo' },
+  { value: 'necesario', label: 'Es necesario' },
+] as const;
+export const MOMENTOS = [
+  { value: 'inicio', label: 'Al empezar', orden: 'Pídelos al principio, antes de entrar en detalles.' },
+  { value: 'interes', label: 'Cuando muestre interés', orden: 'Pídelos cuando la persona muestre interés, no antes.' },
+  { value: 'final', label: 'Antes de reservar o de pasarla a tu equipo', orden: 'Pídelos justo antes de reservar una cita o de pasar la conversación al equipo.' },
+] as const;
+type Uno<T extends readonly { value: string }[]> = T[number]['value'];
+
+// Hasta este tamaño el agente lee toda la base en cada respuesta. Si crece más, busca lo relevante.
+export const LIMITE_CONOCIMIENTO = 12_000;
+
+export type Modo = 'agente' | 'persona';
+export type Autor = 'cliente' | 'agente' | 'persona' | 'sistema';
+
+export interface Contacto {
+  id: number;
+  nombre: string;
+  telefono: string;
+  correo: string;
+  etiquetas: string[];
+  notas: string;
+  creado: string;
+}
+export interface Mensaje {
+  id: number;
+  autor: Autor;
+  texto: string;
+  creado: string;
+}
+export interface Conversacion {
+  id: number;
+  contacto_id: number | null;
+  contacto: string | null;
+  modo: Modo;
+  motivo: string;
+  actualizada: string;
+  ultimo: string;
+  ultimo_autor: Autor;
+}
+export interface Oportunidad {
+  id: number;
+  titulo: string;
+  contacto_id: number | null;
+  contacto: string | null;
+  valor: number;
+  etapa: Etapa;
+}
+export interface Cita {
+  id: number;
+  titulo: string;
+  contacto_id: number | null;
+  contacto: string | null;
+  inicio: string;
+  minutos: number;
+  notas: string;
+  estado: 'pendiente' | 'confirmada';
+}
+export interface Articulo {
+  id: number;
+  titulo: string;
+  contenido: string;
+  activo: boolean;
+  actualizado: string;
+}
+export interface Agente {
+  nombre: string;
+  negocio: string;
+  tono: Tono;
+  comportamiento: string;
+  limites: string;
+  saludo: string;
+  activo: boolean;
+  guarda_contactos: boolean;
+  agenda_citas: boolean;
+  pasa_a_persona: boolean;
+  objetivo: Uno<typeof OBJETIVOS>;
+  trato: Uno<typeof TRATOS>;
+  largo: Uno<typeof LARGOS>;
+  emojis: boolean;
+  pasos: string[];
+  ejemplos: { cliente: string; agente: string }[];
+  pide_telefono: Uno<typeof PIDE>;
+  pide_correo: Uno<typeof PIDE>;
+  preguntas: { texto: string; necesaria: boolean }[];
+  momento: Uno<typeof MOMENTOS>;
+  situaciones: { cuando: string; haz: string }[];
+  minutos: number;
+  anticipacion: number; // horas
+  horario: (Franja | null)[]; // siete días, del domingo (0) al sábado (6)
+  cuando_pasa: string;
+  mensaje_pasa: string;
+}
+export interface Franja {
+  desde: string; // 08:00
+  hasta: string;
+}
+const laborable: Franja = { desde: '08:00', hasta: '17:00' };
+// Lo que vale cada ajuste hasta que alguien lo cambia.
+export const AJUSTES = {
+  objetivo: 'dudas', trato: 'tu', largo: 'medio', emojis: false,
+  pasos: [], ejemplos: [], preguntas: [], situaciones: [],
+  pide_telefono: 'necesario', pide_correo: 'no', momento: 'interes',
+  minutos: 30, anticipacion: 2,
+  horario: [null, laborable, laborable, laborable, laborable, laborable, null],
+  cuando_pasa: 'Pide hablar con una persona.\nEstá molesto o tiene un reclamo.\nNecesita un dato que no está en Conocimiento para decidirse.',
+  mensaje_pasa: 'Te paso con alguien del equipo. Te escribe por aquí en cuanto pueda.',
+} satisfies Partial<Agente>;
+export interface Conexion {
+  origen: 'pantalla' | 'archivo' | null;
+  fin: string; // las cuatro últimas letras: la clave completa nunca sale del servidor
+  modelo: string;
+}
+// Lo que el servidor va enviando mientras el agente responde.
+export type Evento =
+  | { tipo: 'conversacion'; id: number }
+  | { tipo: 'texto'; texto: string }
+  | { tipo: 'accion'; texto: string }
+  | { tipo: 'espera' }
+  | { tipo: 'fin' }
+  | { tipo: 'error'; texto: string };
+
+// Lo que necesita el marco de todas las pantallas.
+export interface Marco {
+  ruta: string;
+  esperan: number;
+  hoy: string;
+  moneda: string;
+}

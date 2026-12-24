@@ -1,0 +1,35 @@
+{
+  "name": "kiubo",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=22.23.4"
+  },
+  "scripts": {
+    "dev": "astro dev",
+    "build": "astro check && astro build",
+    "start": "node --env-file-if-exists=.env dist/server/entry.mjs",
+    "pruebas": "node pruebas.mjs",
+    "astryx": "node node_modules/@astryxdesign/cli/clients/cli/bin/astryx.mjs",
+    "tema": "astryx theme build src/tema/origen/cluster.ts --out src/tema/cluster.css"
+  },
+  "dependencies": {
+    "@astrojs/node": "^11.2.2",
+    "@astrojs/react": "^7.1.11",
+    "@astryxdesign/core": "^0.7.34",
+    "@astryxdesign/theme-neutral": "^0.7.34",
+    "@heroicons/react": "^2.2.0",
+    "@stylexjs/stylex": "^0.19.2",
+    "astro": "^7.5.3",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1"
+  },
+  "devDependencies": {
+    "@astrojs/check": "^0.9.12",
+    "@astryxdesign/cli": "^0.7.34",
+    "@types/node": "^26.6.12",
+    "@types/react": "^19.3.4",
+    "@types/react-dom": "^19.3.0",
+    "typescript": "^6.0.3"
+  }
+}

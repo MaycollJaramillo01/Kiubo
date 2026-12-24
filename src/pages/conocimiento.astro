@@ -1,0 +1,7 @@
+---
+import Base from '../plantillas/Base.astro';
+import Conocimiento from '../pantallas/Conocimiento.tsx';
+import { listarArticulos } from '../lib/conocimiento.ts';
+import { marco } from '../lib/marco.ts';
+---
+<Base titulo="Conocimiento"><Conocimiento client:load marco={marco('/conocimiento')} inicial={listarArticulos()} /></Base>

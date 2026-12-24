@@ -1,0 +1,121 @@
+// Lecturas y escrituras de contactos, conversaciones, embudo, citas y agente.
+import { correr, insertar, juntos, todas, una } from './db.ts';
+import { ahora, aTexto } from './fechas.ts';
+import { AJUSTES, type Agente, type Autor, type Cita, type Contacto, type Conversacion, type Etapa, type Mensaje, type Modo, type Oportunidad } from './tipos.ts';
+
+// ---------- Contactos
+type FilaContacto = Omit<Contacto, 'etiquetas'> & { etiquetas: string };
+const aContacto = (f: FilaContacto): Contacto => ({ ...f, etiquetas: JSON.parse(f.etiquetas) });
+
+export const listarContactos = () => todas<FilaContacto>('SELECT * FROM contactos').map(aContacto).sort((a, b) => a.nombre.localeCompare(b.nombre, 'es'));
+export const leerContacto = (id: number) => {
+  const f = una<FilaContacto>('SELECT * FROM contactos WHERE id = ?', id);
+  return f && aContacto(f);
+};
+export function guardarContacto(c: Omit<Contacto, 'id' | 'creado'> & { id?: number }) {
+  const valores = [c.nombre, c.telefono, c.correo, JSON.stringify(c.etiquetas), c.notas];
+  if (c.id) {
+    correr('UPDATE contactos SET nombre = ?, telefono = ?, correo = ?, etiquetas = ?, notas = ? WHERE id = ?', ...valores, c.id);
+    return leerContacto(c.id);
+  }
+  return leerContacto(
+    insertar('INSERT INTO contactos (nombre, telefono, correo, etiquetas, notas, creado) VALUES (?, ?, ?, ?, ?, ?)', ...valores, ahora()),
+  );
+}
+export const borrarContacto = (id: number) => correr('DELETE FROM contactos WHERE id = ?', id);
+
+// ---------- Conversaciones
+const CONVERSACION = `
+  SELECT v.id, v.contacto_id, c.nombre AS contacto, v.modo, v.motivo, v.actualizada, m.texto AS ultimo, m.autor AS ultimo_autor
+  FROM conversaciones v
+  LEFT JOIN contactos c ON c.id = v.contacto_id
+  JOIN mensajes m ON m.id = (SELECT MAX(id) FROM mensajes WHERE conversacion_id = v.id AND autor <> 'sistema')`;
+// Espera respuesta: la lleva una persona y lo último lo escribió el cliente, o el agente acaba de pasarla.
+const ESPERA = `v.modo = 'persona' AND (m.autor = 'cliente' OR v.motivo <> '')`;
+
+export const listarConversaciones = () => todas<Conversacion>(`${CONVERSACION} ORDER BY v.actualizada DESC, v.id DESC LIMIT 200`);
+export const listarEnEspera = () => todas<Conversacion>(`${CONVERSACION} WHERE ${ESPERA} ORDER BY v.actualizada`);
+export const leerConversacion = (id: number) => una<Conversacion>(`${CONVERSACION} WHERE v.id = ?`, id);
+export const leerMensajes = (id: number) =>
+  todas<Mensaje>('SELECT id, autor, texto, creado FROM mensajes WHERE conversacion_id = ? ORDER BY id', id);
+
+export function crearConversacion() {
+  const { activo, saludo } = leerAgente();
+  const id = insertar('INSERT INTO conversaciones (modo, actualizada) VALUES (?, ?)', activo ? 'agente' : 'persona', ahora());
+  if (activo && saludo) agregarMensaje(id, 'agente', saludo);
+  return id;
+}
+export function agregarMensaje(conversacion: number, autor: Autor, texto: string) {
+  return juntos(() => {
+    const creado = ahora();
+    const id = insertar('INSERT INTO mensajes (conversacion_id, autor, texto, creado) VALUES (?, ?, ?, ?)', conversacion, autor, texto, creado);
+    correr('UPDATE conversaciones SET actualizada = ? WHERE id = ?', creado, conversacion);
+    return id;
+  });
+}
+export const cambiarModo = (id: number, modo: Modo, motivo = '') =>
+  correr('UPDATE conversaciones SET modo = ?, motivo = ? WHERE id = ?', modo, motivo, id);
+export function responderComoPersona(id: number, texto: string) {
+  cambiarModo(id, 'persona');
+  agregarMensaje(id, 'persona', texto);
+}
+export const borrarConversacion = (id: number) => correr('DELETE FROM conversaciones WHERE id = ?', id);
+export const vincularContacto = (conversacion: number, contacto: number) =>
+  correr('UPDATE conversaciones SET contacto_id = ? WHERE id = ?', contacto, conversacion);
+
+// ---------- Embudo
+const OPORTUNIDAD = 'SELECT o.*, c.nombre AS contacto FROM oportunidades o LEFT JOIN contactos c ON c.id = o.contacto_id';
+export const listarOportunidades = () => todas<Oportunidad>(`${OPORTUNIDAD} ORDER BY o.id DESC`);
+export function guardarOportunidad(o: Omit<Oportunidad, 'id' | 'contacto'> & { id?: number }) {
+  const valores = [o.titulo, o.contacto_id, o.valor, o.etapa];
+  let id = o.id;
+  if (id) correr('UPDATE oportunidades SET titulo = ?, contacto_id = ?, valor = ?, etapa = ? WHERE id = ?', ...valores, id);
+  else id = insertar('INSERT INTO oportunidades (titulo, contacto_id, valor, etapa) VALUES (?, ?, ?, ?)', ...valores);
+  return una<Oportunidad>(`${OPORTUNIDAD} WHERE o.id = ?`, id);
+}
+export const moverOportunidad = (id: number, etapa: Etapa) => correr('UPDATE oportunidades SET etapa = ? WHERE id = ?', etapa, id);
+export const borrarOportunidad = (id: number) => correr('DELETE FROM oportunidades WHERE id = ?', id);
+
+// ---------- Citas
+const CITA = 'SELECT a.*, c.nombre AS contacto FROM citas a LEFT JOIN contactos c ON c.id = a.contacto_id';
+export const listarCitas = (desde: string, hasta: string) =>
+  todas<Cita>(`${CITA} WHERE a.inicio >= ? AND a.inicio < ? ORDER BY a.inicio`, desde, hasta);
+// La primera cita que se cruza con ese horario, si hay alguna.
+export function citaQueChoca(inicio: string, minutos: number, salvo = 0) {
+  const fin = aTexto(new Date(new Date(inicio).getTime() + minutos * 60_000));
+  const desde = aTexto(new Date(new Date(inicio).getTime() - 720 * 60_000));
+  return todas<Cita>(`${CITA} WHERE a.id <> ? AND a.inicio > ? AND a.inicio < ? ORDER BY a.inicio`, salvo, desde, fin).find(
+    (c) => new Date(c.inicio).getTime() + c.minutos * 60_000 > new Date(inicio).getTime(),
+  );
+}
+export function guardarCita(c: Omit<Cita, 'id' | 'contacto'> & { id?: number }) {
+  const valores = [c.titulo, c.contacto_id, c.inicio, c.minutos, c.notas, c.estado];
+  let id = c.id;
+  if (id) correr('UPDATE citas SET titulo = ?, contacto_id = ?, inicio = ?, minutos = ?, notas = ?, estado = ? WHERE id = ?', ...valores, id);
+  else id = insertar('INSERT INTO citas (titulo, contacto_id, inicio, minutos, notas, estado) VALUES (?, ?, ?, ?, ?, ?)', ...valores);
+  return una<Cita>(`${CITA} WHERE a.id = ?`, id);
+}
+export const borrarCita = (id: number) => correr('DELETE FROM citas WHERE id = ?', id);
+
+// ---------- Agente
+export function leerAgente(): Agente {
+  const { id, ajustes, ...f } = una<Record<string, string | number>>('SELECT * FROM agente WHERE id = 1')!;
+  return {
+    ...AJUSTES,
+    trato: f.tono === 'profesional' ? 'usted' : 'tu',
+    ...JSON.parse(String(ajustes)),
+    ...f,
+    activo: !!f.activo,
+    guarda_contactos: !!f.guarda_contactos,
+    agenda_citas: !!f.agenda_citas,
+    pasa_a_persona: !!f.pasa_a_persona,
+  };
+}
+export function guardarAgente({ nombre, negocio, tono, comportamiento, limites, saludo, activo, guarda_contactos, agenda_citas, pasa_a_persona, ...ajustes }: Agente) {
+  correr(
+    `UPDATE agente SET nombre = ?, negocio = ?, tono = ?, comportamiento = ?, limites = ?, saludo = ?,
+       activo = ?, guarda_contactos = ?, agenda_citas = ?, pasa_a_persona = ?, ajustes = ? WHERE id = 1`,
+    nombre, negocio, tono, comportamiento, limites, saludo,
+    Number(activo), Number(guarda_contactos), Number(agenda_citas), Number(pasa_a_persona), JSON.stringify(ajustes),
+  );
+}

@@ -1,0 +1,7 @@
+---
+import Base from '../plantillas/Base.astro';
+import Embudo from '../pantallas/Embudo.tsx';
+import { listarContactos, listarOportunidades } from '../lib/datos.ts';
+import { marco } from '../lib/marco.ts';
+---
+<Base titulo="Embudo"><Embudo client:load marco={marco('/embudo')} inicial={listarOportunidades()} contactos={listarContactos()} /></Base>

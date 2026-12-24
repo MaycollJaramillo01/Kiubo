@@ -1,0 +1,72 @@
+/* Lo que Astryx no trae. Solo usa variables del tema. */
+@view-transition { navigation: auto; }
+::view-transition-group(root) { animation-duration: 150ms; }
+@media (prefers-reduced-motion: reduce) { @view-transition { navigation: none; } }
+
+body { font-family: var(--font-family-body); }
+.numeros { font-variant-numeric: tabular-nums; }
+
+.marca { display: block; color: var(--color-data-categorical-teal); }
+.acceso { min-height: 100dvh; background: var(--color-background-body); padding: var(--spacing-4); }
+
+/* Embudo: barra de cada etapa y tablero */
+.barra { height: var(--spacing-2); border-radius: var(--radius-full); background: var(--color-data-teal-1); overflow: hidden; }
+.barra > span { display: block; height: 100%; border-radius: inherit; background: var(--color-data-categorical-teal); }
+.columna { background: var(--color-background-muted); border-radius: var(--radius-container); min-height: 8rem; outline: 2px solid transparent; outline-offset: -2px; transition: outline-color 150ms ease-out; }
+.columna[data-encima='true'] { outline-color: var(--color-data-categorical-teal); }
+.oportunidad { cursor: grab; }
+.oportunidad[data-arrastrando='true'] { opacity: 0.4; }
+
+/* Calendario: siete días con una línea fina entre ellos */
+.semana { display: grid; grid-template-columns: repeat(7, minmax(8.5rem, 1fr)); height: 100%; overflow-x: auto; }
+.dia { border-inline-start: 1px solid var(--color-border); padding: var(--spacing-3) var(--spacing-2); min-width: 0; }
+.dia:first-child { border-inline-start: 0; }
+.dia[data-hoy='true'] { background: var(--color-background-muted); }
+.dia h2::first-letter { text-transform: uppercase; }
+.cita { display: block; width: 100%; text-align: start; font: inherit; color: inherit; cursor: pointer; padding: var(--spacing-2); border: 1px solid var(--color-border); border-inline-start: 3px solid var(--color-data-categorical-teal); border-radius: var(--radius-inner); background: var(--color-background-surface); transition: background-color 150ms ease-out; }
+.cita:hover { background: var(--color-data-teal-1); }
+.cita:focus-visible { outline: 2px solid var(--color-data-categorical-teal); outline-offset: 2px; }
+.cita[data-estado='pendiente'] { border-style: dashed; }
+@media (max-width: 1199px) {
+  .semana { grid-template-columns: 1fr; height: auto; }
+  .dia { border-inline-start: 0; border-block-start: 1px solid var(--color-border); padding: var(--spacing-3) var(--spacing-4); }
+}
+
+/* transitions.dev · texto con brillo mientras el agente piensa */
+:root { --shimmer-dur: 2000ms; --shimmer-base: #566062; --shimmer-highlight: #dcebee; --shimmer-band: 400%; --shimmer-ease: linear; }
+.t-shimmer { position: relative; display: inline-block; color: var(--shimmer-base); }
+.t-shimmer::before {
+  content: attr(data-text); position: absolute; inset: 0; pointer-events: none;
+  background-image: linear-gradient(90deg, transparent 0%, transparent 40%, var(--shimmer-highlight) 50%, transparent 60%, transparent 100%); /* taste-skill-ignore: indica que el agente escribe */
+  background-size: var(--shimmer-band) 100%; background-repeat: no-repeat;
+  -webkit-background-clip: text; background-clip: text; color: transparent; -webkit-text-fill-color: transparent; /* taste-skill-ignore */
+  animation: t-shimmer var(--shimmer-dur) var(--shimmer-ease) infinite;
+}
+@keyframes t-shimmer { 0% { background-position: 100% 0; } 100% { background-position: 0% 0; } }
+@media (prefers-reduced-motion: reduce) { .t-shimmer::before { animation: none !important; } }
+
+/* transitions.dev · sacudida cuando la contraseña no es correcta */
+:root { --shake-distance: 6px; --shake-overshoot: 4px; --shake-dur-a: 80ms; --shake-dur-b: 60ms; --shake-ease: cubic-bezier(0.22, 1, 0.36, 1); }
+.t-input.is-shaking { animation: t-input-shake calc(var(--shake-dur-a) * 2 + var(--shake-dur-b) * 2) linear; }
+@keyframes t-input-shake {
+  0% { transform: translateX(0); animation-timing-function: var(--shake-ease); }
+  28.57% { transform: translateX(var(--shake-distance)); animation-timing-function: var(--shake-ease); }
+  57.14% { transform: translateX(calc(var(--shake-distance) * -1)); animation-timing-function: var(--shake-ease); }
+  78.57% { transform: translateX(var(--shake-overshoot)); animation-timing-function: var(--shake-ease); }
+  100% { transform: translateX(0); }
+}
+@media (prefers-reduced-motion: reduce) { .t-input { animation: none !important; transform: none !important; } }
+
+/* Sin espacio para cinco columnas, la tabla se convierte en lista */
+.solo-estrecho { display: none; }
+@media (max-width: 1023px) { .solo-estrecho { display: block; } .solo-ancho { display: none; } }
+
+/* Conocimiento: las cajas crecen con lo que se escribe. */
+.escribir textarea { field-sizing: content; min-height: 5.5rem; max-height: 60vh; }
+
+/* Creación: filas que se añaden y quitan, y el horario de cada día */
+.fila { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: var(--spacing-2); align-items: start; }
+.filas textarea { field-sizing: content; min-height: 0; max-height: 40vh; }
+.jornada { display: grid; grid-template-columns: 9rem minmax(0, 1fr); align-items: center; min-height: 2.5rem; }
+@media (max-width: 599px) { .jornada { grid-template-columns: 1fr; gap: var(--spacing-1); padding-block-end: var(--spacing-2); } }
+.pasos { margin: 0; list-style: decimal; padding-inline-start: var(--spacing-5); display: grid; gap: var(--spacing-1); }

@@ -1,0 +1,12 @@
+---
+import Base from '../plantillas/Base.astro';
+import Calendario from '../pantallas/Calendario.tsx';
+import { listarCitas, listarContactos } from '../lib/datos.ts';
+import { lunesDe, normalizar, sumarDias } from '../lib/fechas.ts';
+import { marco } from '../lib/marco.ts';
+const m = marco('/calendario');
+const lunes = lunesDe(normalizar(`${Astro.url.searchParams.get('semana')}T12:00`) ?? m.hoy);
+---
+<Base titulo="Calendario">
+  <Calendario client:load marco={m} lunes={lunes} inicial={listarCitas(lunes, sumarDias(lunes, 7))} contactos={listarContactos()} />
+</Base>

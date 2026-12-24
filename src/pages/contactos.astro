@@ -1,0 +1,9 @@
+---
+import Base from '../plantillas/Base.astro';
+import Contactos from '../pantallas/Contactos.tsx';
+import { listarContactos } from '../lib/datos.ts';
+import { marco } from '../lib/marco.ts';
+---
+<Base titulo="Contactos">
+  <Contactos client:load marco={marco('/contactos')} inicial={listarContactos()} abrir={Number(Astro.url.searchParams.get('id')) || null} />
+</Base>
