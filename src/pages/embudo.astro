@@ -3,5 +3,6 @@ import Base from '../plantillas/Base.astro';
 import Embudo from '../pantallas/Embudo.tsx';
 import { listarContactos, listarOportunidades } from '../lib/datos.ts';
 import { marco } from '../lib/marco.ts';
+const [m, oportunidades, contactos] = await Promise.all([marco('/embudo'), listarOportunidades(), listarContactos()]);
 ---
-<Base titulo="Embudo"><Embudo client:load marco={marco('/embudo')} inicial={listarOportunidades()} contactos={listarContactos()} /></Base>
+<Base titulo="Embudo"><Embudo client:load marco={m} inicial={oportunidades} contactos={contactos} /></Base>

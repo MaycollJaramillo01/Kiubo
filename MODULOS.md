@@ -50,7 +50,7 @@ El agente solo hace los pasos 2, 3 y 4 si los tienes encendidos en Creación.
 | Chat de prueba | `src/componentes/ChatPrueba.tsx` | `src/pages/api/chat.ts`, `src/lib/nvidia.ts` |
 | Los demás | `src/pantallas/` | `src/lib/datos.ts` |
 
-Todo lo que guarda una pantalla pasa por `src/actions/index.ts`, que revisa los datos antes de escribirlos.
+Todo lo que guarda una pantalla pasa por `src/actions/index.ts`, que revisa los datos antes de escribirlos. La base de datos se elige en `src/lib/db.ts`: un archivo en tu computadora, Turso en Vercel.
 
 ## Por hacer, en este orden
 

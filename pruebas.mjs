@@ -28,7 +28,7 @@ const nvidia = createServer(async (req, res) => {
 await new Promise((ok) => nvidia.listen(0, '127.0.0.1', ok));
 
 Object.assign(process.env, {
-  BASE_DE_DATOS: ':memory:', CLAVE_ACCESO: 'clave-de-prueba', NVIDIA_API_KEY: 'prueba', TZ: 'America/Tegucigalpa',
+  BASE_DE_DATOS: ':memory:', TURSO_DATABASE_URL: process.env.PRUEBAS_TURSO ?? '', CLAVE_ACCESO: 'clave-de-prueba', NVIDIA_API_KEY: 'prueba', ZONA_HORARIA: 'America/Bogota',
   NVIDIA_BASE_URL: `http://127.0.0.1:${nvidia.address().port}`,
 });
 const datos = await import('./src/lib/datos.ts');
@@ -38,13 +38,13 @@ const { ahora, lunesDe, normalizar, sumarDias } = await import('./src/lib/fechas
 const { entrar, sesionValida, salir } = await import('./src/lib/sesion.ts');
 const { abierto, buscarHoras, horarioEnTexto, horasLibres } = await import('./src/lib/horario.ts');
 const { conexion, guardarClave, problemaConLaClave } = await import('./src/lib/nvidia.ts');
-const DE_FABRICA = datos.leerAgente();
+const DE_FABRICA = await datos.leerAgente();
 // Para que las pruebas no dependan del día en que se ejecutan.
 const SIEMPRE = Array(7).fill({ desde: '08:00', hasta: '20:00' });
-datos.guardarAgente({ ...DE_FABRICA, horario: SIEMPRE, anticipacion: 0 });
+await datos.guardarAgente({ ...DE_FABRICA, horario: SIEMPRE, anticipacion: 0 });
 
 const hablar = async (id, texto, corte = new AbortController()) => {
-  datos.agregarMensaje(id, 'cliente', texto);
+  await datos.agregarMensaje(id, 'cliente', texto);
   const eventos = [];
   for await (const e of atender(id, corte.signal)) eventos.push(e);
   return eventos;
@@ -53,116 +53,129 @@ const nueva = () => datos.crearConversacion();
 const manana = sumarDias(ahora(), 1);
 
 const pruebas = {
-  'fechas: rechaza las que no existen y calcula el lunes'() {
+  async 'fechas: rechaza las que no existen y calcula el lunes'() {
     assert.equal(normalizar('2026-02-31T10:00'), null);
     assert.equal(normalizar('mañana a las 3'), null);
     assert.equal(normalizar('2026-12-23 15:00'), '2026-12-23T15:00:00');
     assert.equal(lunesDe('2026-12-27'), '2026-12-21');
     assert.equal(sumarDias('2026-12-31', 1), '2027-01-01');
   },
-  'conocimiento: pequeño entra completo, grande busca lo relevante'() {
-    const a = guardarArticulo({ titulo: 'Horario', contenido: 'Abrimos de 8 a 5.', activo: true });
-    guardarArticulo({ titulo: 'Borrador', contenido: 'No publicar', activo: false });
-    assert.deepEqual(buscarConocimiento('hola').map((t) => t.titulo), ['Horario']);
-    const b = guardarArticulo({ titulo: 'Relleno', contenido: Array(400).fill('Texto sin relación alguna con la consulta.').join('\n\n'), activo: true });
-    const c = guardarArticulo({ titulo: 'Envíos', contenido: 'El envío a La Ceiba tarda dos días.', activo: true });
-    assert.equal(buscarConocimiento('¿cuánto tardan los envios?')[0].titulo, 'Envíos');
-    assert.deepEqual(buscarConocimiento('") OR * NEAR('), []);
+  async 'conocimiento: pequeño entra completo, grande busca lo relevante'() {
+    const a = await guardarArticulo({ titulo: 'Horario', contenido: 'Abrimos de 8 a 5.', activo: true });
+    await guardarArticulo({ titulo: 'Borrador', contenido: 'No publicar', activo: false });
+    assert.deepEqual((await buscarConocimiento('hola')).map((t) => t.titulo), ['Horario']);
+    const b = await guardarArticulo({ titulo: 'Relleno', contenido: Array(400).fill('Texto sin relación alguna con la consulta.').join('\n\n'), activo: true });
+    const c = await guardarArticulo({ titulo: 'Envíos', contenido: 'El envío a La Ceiba tarda dos días.', activo: true });
+    assert.equal((await buscarConocimiento('¿cuánto tardan los envios?'))[0].titulo, 'Envíos');
+    assert.deepEqual(await buscarConocimiento('") OR * NEAR('), []);
     assert.ok(trocear('x'.repeat(5000)).every((t) => t.length <= 800));
-    borrarArticulo(b.id);
-    borrarArticulo(c.id);
-    assert.match(instrucciones(datos.leerAgente(), 'hola'), /Abrimos de 8 a 5/);
-    borrarArticulo(a.id);
+    await borrarArticulo(b.id);
+    await borrarArticulo(c.id);
+    assert.match(await instrucciones(await datos.leerAgente(), 'hola'), /Abrimos de 8 a 5/);
+    await borrarArticulo(a.id);
   },
-  'citas: detecta los cruces y permite las seguidas'() {
-    const c = datos.guardarCita({ titulo: 'A', contacto_id: null, inicio: '2030-01-10T10:00:00', minutos: 60, notas: '', estado: 'confirmada' });
-    assert.equal(datos.citaQueChoca('2030-01-10T10:30:00', 30)?.id, c.id);
-    assert.equal(datos.citaQueChoca('2030-01-10T09:30:00', 31)?.id, c.id);
-    assert.equal(datos.citaQueChoca('2030-01-10T11:00:00', 30), undefined);
-    assert.equal(datos.citaQueChoca('2030-01-10T09:30:00', 30), undefined);
-    assert.equal(datos.citaQueChoca('2030-01-10T10:00:00', 60, c.id), undefined);
+  async 'contactos: al borrar uno, lo suyo se queda sin dueño; al borrar una conversación, se van sus mensajes'() {
+    const c = await datos.guardarContacto({ nombre: 'Temporal', telefono: '', correo: '', etiquetas: ['x'], notas: '' });
+    const o = await datos.guardarOportunidad({ titulo: 'T', contacto_id: c.id, valor: 1, etapa: 'nuevo' });
+    const id = await nueva();
+    await datos.vincularContacto(id, c.id);
+    await datos.borrarContacto(c.id);
+    assert.equal((await datos.leerConversacion(id)).contacto_id, null);
+    assert.equal((await datos.listarOportunidades()).find((x) => x.id === o.id).contacto_id, null);
+    assert.equal(await datos.guardarContacto({ ...c, nombre: 'Fantasma' }), undefined, 'no revive lo borrado');
+    await datos.borrarOportunidad(o.id);
+    await datos.borrarConversacion(id);
+    assert.deepEqual(await datos.leerMensajes(id), []);
   },
-  'horario: horas libres, días cerrados y texto'() {
+  async 'citas: detecta los cruces y permite las seguidas'() {
+    const c = await datos.guardarCita({ titulo: 'A', contacto_id: null, inicio: '2030-01-10T10:00:00', minutos: 60, notas: '', estado: 'confirmada' });
+    assert.equal((await datos.citaQueChoca('2030-01-10T10:30:00', 30))?.id, c.id);
+    assert.equal((await datos.citaQueChoca('2030-01-10T09:30:00', 31))?.id, c.id);
+    assert.equal(await datos.citaQueChoca('2030-01-10T11:00:00', 30), undefined);
+    assert.equal(await datos.citaQueChoca('2030-01-10T09:30:00', 30), undefined);
+    assert.equal(await datos.citaQueChoca('2030-01-10T10:00:00', 60, c.id), undefined);
+  },
+  async 'horario: horas libres, días cerrados y texto'() {
     const reglas = { horario: [null, ...Array(5).fill({ desde: '08:00', hasta: '10:00' }), { desde: '08:00', hasta: '09:00' }], minutos: 45, anticipacion: 0 };
     assert.equal(horarioEnTexto(reglas), 'lunes a viernes de 8:00 a. m. a 10:00 a. m.; sábado de 8:00 a. m. a 9:00 a. m.');
-    assert.deepEqual(horasLibres(reglas, '2031-01-06'), ['08:00', '08:45'], 'la última cita debe caber entera');
-    datos.guardarCita({ titulo: 'B', contacto_id: null, inicio: '2031-01-06T08:30:00', minutos: 60, notas: '', estado: 'confirmada' });
-    const h = buscarHoras(reglas, '2031-01-05'); // domingo cerrado, lunes lleno
+    assert.deepEqual(horasLibres(reglas, '2031-01-06', []), ['08:00', '08:45'], 'la última cita debe caber entera');
+    await datos.guardarCita({ titulo: 'B', contacto_id: null, inicio: '2031-01-06T08:30:00', minutos: 60, notas: '', estado: 'confirmada' });
+    const h = await buscarHoras(reglas, '2031-01-05'); // domingo cerrado, lunes lleno
     assert.deepEqual([h.fecha, h.libres], ['2031-01-07', ['08:00', '08:45']]);
     assert.ok(!abierto(reglas, '2031-01-05T09:00:00') && !abierto(reglas, '2031-01-07T10:01:00') && abierto(reglas, '2031-01-07T10:00:00'));
-    assert.deepEqual(horasLibres({ ...reglas, anticipacion: 1e6 }, '2031-01-07'), [], 'respeta la anticipación');
+    assert.deepEqual(horasLibres({ ...reglas, anticipacion: 1e6 }, '2031-01-07', []), [], 'respeta la anticipación');
   },
-  'agente: lo que se elige en pantalla llega a sus instrucciones'() {
+  async 'agente: lo que se elige en pantalla llega a sus instrucciones'() {
     const a = {
-      ...datos.leerAgente(), objetivo: 'ventas', trato: 'usted', largo: 'corto', pasos: ['Pregunta la ocasión', 'Pregunta la talla'],
+      ...(await datos.leerAgente()), objetivo: 'ventas', trato: 'usted', largo: 'corto', pasos: ['Pregunta la ocasión', 'Pregunta la talla'],
       situaciones: [{ cuando: 'pide fotos', haz: 'Pásalo al equipo.' }], ejemplos: [{ cliente: '¿Hay rojo?', agente: 'Se lo confirmo.' }],
       preguntas: [{ texto: '¿Qué talla usas?', necesaria: true }], pide_correo: 'opcional',
     };
-    const t = instrucciones(a, 'hola');
+    const t = await instrucciones(a, 'hola');
     for (const x of [/Ayudar a la persona a elegir/, /de usted/, /Una o dos frases/, /1\. Pregunta la ocasión\n2\. Pregunta la talla/, /Si el cliente pide fotos: Pásalo/, /Cliente: ¿Hay rojo\?\nTú: Se lo confirmo/, /¿Qué talla usas\? \(necesario\)/, /Correo \(opcional\)/, /Nunca digas que algo está disponible/]) assert.match(t, x);
-    const sin = instrucciones({ ...a, guarda_contactos: false, agenda_citas: false, pasa_a_persona: false, pasos: [], situaciones: [], ejemplos: [] }, 'hola');
+    const sin = await instrucciones({ ...a, guarda_contactos: false, agenda_citas: false, pasa_a_persona: false, pasos: [], situaciones: [], ejemplos: [] }, 'hola');
     assert.doesNotMatch(sin, /DATOS QUE PIDES|PASOS DE|EJEMPLOS|guardar_contacto|agendar_cita|pasar_a_persona/);
   },
   async 'agente: responde por partes y guarda el mensaje completo'() {
-    const id = nueva();
+    const id = await nueva();
     guion.push({ texto: ['Sí, ', 'abrimos ', 'mañana.'] });
     const e = await hablar(id, '¿Abren mañana?');
     assert.deepEqual(e.map((x) => x.tipo), ['texto', 'texto', 'texto', 'fin']);
-    assert.equal(datos.leerMensajes(id).at(-1).texto, 'Sí, abrimos mañana.');
+    assert.equal((await datos.leerMensajes(id)).at(-1).texto, 'Sí, abrimos mañana.');
     const pedido = recibido.at(-1);
     assert.equal(pedido.chat_template_kwargs.enable_thinking, false);
     assert.equal(pedido.messages[1].role, 'user', 'el saludo no debe ir antes del cliente');
   },
   async 'agente: contesta con su herramienta, por partes, y no antes de saber cómo salió la acción'() {
-    const id = nueva();
+    const id = await nueva();
     guion.push({ usa: [['responder', { mensaje: 'Hola «Ana»:\n¿te "sirve"? **Sí** 😀' }]] });
     const e = await hablar(id, 'Hola');
     assert.ok(e.filter((x) => x.tipo === 'texto').length >= 1);
-    assert.equal(datos.leerMensajes(id).at(-1).texto, 'Hola «Ana»:\n¿te "sirve"? Sí');
+    assert.equal((await datos.leerMensajes(id)).at(-1).texto, 'Hola «Ana»:\n¿te "sirve"? Sí');
     assert.equal(recibido.at(-1).tool_choice, 'required');
     guion.push({ usa: [['agendar_cita', { titulo: 'X', inicio: `${manana}T03:00` }], ['responder', { mensaje: 'Reservada.' }]] }, { usa: [['responder', { mensaje: 'A esa hora no se atiende.' }]] });
     await hablar(id, 'A las 3 de la mañana');
-    assert.equal(datos.leerMensajes(id).at(-1).texto, 'A esa hora no se atiende.');
+    assert.equal((await datos.leerMensajes(id)).at(-1).texto, 'A esa hora no se atiende.');
   },
   async 'agente: no guarda datos que el cliente no escribió'() {
-    const id = nueva();
+    const id = await nueva();
     guion.push({ usa: [['guardar_contacto', { nombre: 'Lía' }]] }, { texto: ['¿Cómo te llamas?'] });
     await hablar(id, '¿Tienen sandalias?');
-    assert.equal(datos.leerConversacion(id).contacto, null, '«sandalias» no es «Lía»');
+    assert.equal((await datos.leerConversacion(id)).contacto, null, '«sandalias» no es «Lía»');
     guion.push({ usa: [['guardar_contacto', { nombre: 'Luz Paz', telefono: '555-1234567', correo: 'no@dicho.com' }]] }, { texto: ['Gracias.'] });
     await hablar(id, 'me llamo luz');
-    const c = datos.leerContacto(datos.leerConversacion(id).contacto_id);
+    const c = await datos.leerContacto((await datos.leerConversacion(id)).contacto_id);
     assert.deepEqual([c.nombre, c.telefono, c.correo], ['Luz Paz', '', '']);
   },
   async 'agente: guarda contacto, abre oportunidad y reserva una cita pendiente'() {
-    const id = nueva();
+    const id = await nueva();
     guion.push(
       { usa: [['guardar_contacto', { nombre: 'Ana Mejía', telefono: '9999-0000', interes: 'Página web' }], ['agendar_cita', { titulo: 'Reunión', inicio: `${manana}T15:00` }]] },
       { texto: ['Listo, Ana.'] },
     );
     const e = await hablar(id, 'Soy Ana Mejía, 9999-0000, quiero una página web. Mañana a las 3');
     assert.equal(e.filter((x) => x.tipo === 'accion').length, 2);
-    const v = datos.leerConversacion(id);
+    const v = await datos.leerConversacion(id);
     assert.equal(v.contacto, 'Ana Mejía');
-    const o = datos.listarOportunidades().find((x) => x.contacto_id === v.contacto_id);
+    const o = (await datos.listarOportunidades()).find((x) => x.contacto_id === v.contacto_id);
     assert.deepEqual([o.titulo, o.etapa], ['Página web', 'nuevo']);
-    const [cita] = datos.listarCitas(manana, sumarDias(manana, 1));
+    const [cita] = await datos.listarCitas(manana, sumarDias(manana, 1));
     assert.deepEqual([cita.contacto, cita.estado, cita.minutos], ['Ana Mejía', 'pendiente', 30]);
 
     // Repetir la misma acción no duplica nada, y otro cliente no puede ocupar esa hora.
     guion.push({ usa: [['guardar_contacto', { nombre: 'Ana Mejía' }], ['agendar_cita', { titulo: 'Reunión', inicio: `${manana}T15:00` }]] }, { texto: ['Ya está.'] });
     await hablar(id, 'Confírmame');
-    assert.equal(datos.leerContacto(v.contacto_id).telefono, '9999-0000');
-    const otra = nueva();
+    assert.equal((await datos.leerContacto(v.contacto_id)).telefono, '9999-0000');
+    const otra = await nueva();
     guion.push({ usa: [['agendar_cita', { titulo: 'X', inicio: `${manana}T15:15` }]] }, { texto: ['Está ocupado.'] });
     await hablar(otra, 'A las 3:15');
     assert.match(recibido.at(-1).messages.at(-1).content, /ocupado/);
-    assert.equal(datos.listarCitas(manana, sumarDias(manana, 1)).length, 1);
+    assert.equal((await datos.listarCitas(manana, sumarDias(manana, 1))).length, 1);
   },
   async 'citas: el agente respeta horario, anticipación y datos necesarios'() {
-    const a = datos.leerAgente();
-    datos.guardarAgente({ ...a, minutos: 60, preguntas: [{ texto: '¿Es tu primera vez?', necesaria: true }] });
-    const id = nueva();
+    const a = await datos.leerAgente();
+    await datos.guardarAgente({ ...a, minutos: 60, preguntas: [{ texto: '¿Es tu primera vez?', necesaria: true }] });
+    const id = await nueva();
     const pasado = sumarDias(manana, 1);
     const pedir = async (...usa) => {
       guion.push({ usa }, { texto: ['Ok.'] });
@@ -179,78 +192,78 @@ const pruebas = {
       ['agendar_cita', { titulo: 'Valoración', inicio: `${pasado}T10:00` }],
     );
     assert.deepEqual([guardado.guardado, guardado.todavia_falta, reservada.agendada], [true, undefined, true]);
-    const contacto = datos.leerContacto(datos.leerConversacion(id).contacto_id);
+    const contacto = await datos.leerContacto((await datos.leerConversacion(id)).contacto_id);
     assert.equal(contacto.notas, '¿Es tu primera vez? → Sí');
     const [horas] = await pedir(['ver_horarios', { dia: pasado }]);
     assert.ok(!horas.libres.includes('10:00') && horas.libres.includes('11:00'));
     await pedir(['guardar_contacto', { nombre: 'Eva', respuestas: [{ pregunta: '¿Es tu primera vez?', respuesta: 'No' }] }]);
-    assert.equal(datos.leerContacto(contacto.id).notas, '¿Es tu primera vez? → No', 'corrige sin duplicar');
+    assert.equal((await datos.leerContacto(contacto.id)).notas, '¿Es tu primera vez? → No', 'corrige sin duplicar');
     assert.match(recibido.at(-1).messages[0].content, /no lo vuelvas a pedir: nombre: Eva; teléfono/);
-    datos.guardarAgente({ ...a, anticipacion: 300 });
+    await datos.guardarAgente({ ...a, anticipacion: 300 });
     assert.match((await pedir(['agendar_cita', { titulo: 'X', inicio: `${pasado}T15:00` }]))[0].error, /anticipación/);
-    datos.guardarAgente(a);
+    await datos.guardarAgente(a);
   },
   async 'agente: no ejecuta lo que no está permitido'() {
-    const a = datos.leerAgente();
-    datos.guardarAgente({ ...a, agenda_citas: false });
-    const id = nueva();
+    const a = await datos.leerAgente();
+    await datos.guardarAgente({ ...a, agenda_citas: false });
+    const id = await nueva();
     guion.push({ usa: [['agendar_cita', { titulo: 'X', inicio: `${manana}T09:00` }]] }, { texto: ['No puedo.'] });
     await hablar(id, 'Resérvame');
     assert.ok(!recibido.at(-2).tools.some((t) => t.function.name === 'agendar_cita'));
     assert.match(recibido.at(-1).messages.at(-1).content, /no está permitida/);
-    datos.guardarAgente(a);
+    await datos.guardarAgente(a);
   },
   async 'relevo: pasa a persona, espera, y vuelve al agente'() {
-    const id = nueva();
+    const id = await nueva();
     guion.push({ usa: [['pasar_a_persona', { motivo: 'Quiere un descuento' }]] }, { texto: ['Te paso con el equipo.'] });
     await hablar(id, 'Quiero un descuento');
-    assert.ok(datos.listarEnEspera().some((v) => v.id === id));
+    assert.ok((await datos.listarEnEspera()).some((v) => v.id === id));
     assert.deepEqual(await hablar(id, '¿Hola?'), [{ tipo: 'espera' }]);
-    datos.responderComoPersona(id, 'Hola, soy del equipo.');
-    assert.ok(!datos.listarEnEspera().some((v) => v.id === id));
-    datos.cambiarModo(id, 'agente');
+    await datos.responderComoPersona(id, 'Hola, soy del equipo.');
+    assert.ok(!(await datos.listarEnEspera()).some((v) => v.id === id));
+    await datos.cambiarModo(id, 'agente');
     guion.push({ texto: ['Sigo yo.'] });
     assert.equal((await hablar(id, 'Gracias')).at(-1).tipo, 'fin');
-    const roles = historial(id).map((m) => m.role);
+    const roles = (await historial(id)).map((m) => m.role);
     assert.ok(roles.every((r, i) => r !== roles[i - 1]), 'los turnos deben alternarse');
   },
   async 'errores de NVIDIA: aviso claro y sin mensaje vacío guardado'() {
-    const id = nueva();
+    const id = await nueva();
     const antes = console.error;
     console.error = () => {};
     guion.push({ estado: 401 });
     const e = await hablar(id, 'Hola');
     console.error = antes;
     assert.match(e[0].texto, /Conexión/);
-    assert.equal(datos.leerMensajes(id).at(-1).autor, 'cliente');
+    assert.equal((await datos.leerMensajes(id)).at(-1).autor, 'cliente');
   },
   async 'conexión: comprueba la clave, la de pantalla manda y nunca sale completa'() {
     guion.push({ estado: 403 });
     assert.match(await problemaConLaClave('mala'), /no reconoce/);
     guion.push({ texto: ['H'] });
     assert.equal(await problemaConLaClave('buena'), undefined);
-    assert.deepEqual([conexion().origen, conexion().fin], ['archivo', 'ueba']);
-    guardarClave('nvapi-secreta-9876');
-    assert.deepEqual([conexion().origen, conexion().fin], ['pantalla', '9876']);
-    assert.ok(!JSON.stringify(conexion()).includes('secreta'));
+    assert.deepEqual([(await conexion()).origen, (await conexion()).fin], ['archivo', 'ueba']);
+    await guardarClave('nvapi-secreta-9876');
+    assert.deepEqual([(await conexion()).origen, (await conexion()).fin], ['pantalla', '9876']);
+    assert.ok(!JSON.stringify(await conexion()).includes('secreta'));
   },
   async 'detener: conserva lo que ya se leyó'() {
-    const id = nueva();
+    const id = await nueva();
     const corte = new AbortController();
     guion.push({ texto: ['Primera parte. '], cuelga: true });
-    datos.agregarMensaje(id, 'cliente', 'Cuéntame');
+    await datos.agregarMensaje(id, 'cliente', 'Cuéntame');
     for await (const e of atender(id, corte.signal)) if (e.tipo === 'texto') corte.abort();
-    assert.equal(datos.leerMensajes(id).at(-1).texto, 'Primera parte.');
+    assert.equal((await datos.leerMensajes(id)).at(-1).texto, 'Primera parte.');
   },
-  'sesión: solo entra con la contraseña y se cierra de verdad'() {
-    assert.ok('error' in entrar('otra'));
-    const { ficha } = entrar('clave-de-prueba');
-    assert.ok(sesionValida(ficha));
-    assert.ok(!sesionValida('inventada'));
-    salir(ficha);
-    assert.ok(!sesionValida(ficha));
-    for (let i = 0; i < 10; i++) entrar('mal');
-    assert.match(entrar('clave-de-prueba').error, /15 minutos/);
+  async 'sesión: solo entra con la contraseña y se cierra de verdad'() {
+    assert.ok('error' in await entrar('otra'));
+    const { ficha } = await entrar('clave-de-prueba');
+    assert.ok(await sesionValida(ficha));
+    assert.ok(!await sesionValida('inventada'));
+    await salir(ficha);
+    assert.ok(!await sesionValida(ficha));
+    await Promise.all(Array.from({ length: 30 }, () => entrar('mal'))); // todas a la vez
+    assert.match((await entrar('clave-de-prueba')).error, /15 minutos/);
   },
 };
 

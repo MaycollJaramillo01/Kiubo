@@ -5,5 +5,6 @@ import { listarArticulos } from '../lib/conocimiento.ts';
 import { leerAgente } from '../lib/datos.ts';
 import { marco } from '../lib/marco.ts';
 import { conexion } from '../lib/nvidia.ts';
+const [m, agente, c, articulos] = await Promise.all([marco('/agente'), leerAgente(), conexion(), listarArticulos()]);
 ---
-<Base titulo="Creación del agente"><Creacion client:load marco={marco('/agente')} inicial={leerAgente()} conexion={conexion()} parte={Astro.url.searchParams.get('parte')} sabe={listarArticulos().some((a) => a.activo)} /></Base>
+<Base titulo="Creación del agente"><Creacion client:load marco={m} inicial={agente} conexion={c} parte={Astro.url.searchParams.get('parte')} sabe={articulos.some((a) => a.activo)} /></Base>

@@ -3,5 +3,6 @@ import Base from '../plantillas/Base.astro';
 import Conocimiento from '../pantallas/Conocimiento.tsx';
 import { listarArticulos } from '../lib/conocimiento.ts';
 import { marco } from '../lib/marco.ts';
+const [m, articulos] = await Promise.all([marco('/conocimiento'), listarArticulos()]);
 ---
-<Base titulo="Conocimiento"><Conocimiento client:load marco={marco('/conocimiento')} inicial={listarArticulos()} /></Base>
+<Base titulo="Conocimiento"><Conocimiento client:load marco={m} inicial={articulos} /></Base>

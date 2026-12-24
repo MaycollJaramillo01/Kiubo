@@ -20,21 +20,21 @@ function existe<T>(fila: T | undefined): T {
 }
 // Sin datos, Astro rechaza la petición (403) detrás de un servidor con HTTPS. Por eso estas acciones reciben {}.
 const nada = z.object({});
-const borrar = (tarea: (id: number) => unknown) => defineAction({ input: z.object({ id }), handler: ({ id }) => void tarea(id) });
+const borrar = (tarea: (id: number) => Promise<unknown>) => defineAction({ input: z.object({ id }), handler: async ({ id }) => void (await tarea(id)) });
 
 export const server = {
   entrar: defineAction({
     input: z.object({ clave: z.string().max(200) }),
-    handler: ({ clave }, ctx) => {
-      const r = entrar(clave);
+    handler: async ({ clave }, ctx) => {
+      const r = await entrar(clave);
       if ('error' in r) throw new ActionError({ code: 'UNAUTHORIZED', message: r.error });
       ctx.cookies.set(GALLETA, r.ficha, { httpOnly: true, sameSite: 'lax', secure: import.meta.env.PROD, path: '/', maxAge: DURACION });
     },
   }),
   salir: defineAction({
     input: nada,
-    handler: (_, ctx) => {
-      salir(ctx.cookies.get(GALLETA)?.value);
+    handler: async (_, ctx) => {
+      await salir(ctx.cookies.get(GALLETA)?.value);
       ctx.cookies.delete(GALLETA, { path: '/' });
     },
   }),
@@ -49,7 +49,7 @@ export const server = {
         etiquetas: z.array(requerido(40, 'Etiqueta vacía')).max(20),
         notas: texto(5000),
       }),
-      handler: (c) => existe(datos.guardarContacto(c)),
+      handler: async (c) => existe(await datos.guardarContacto(c)),
     }),
     borrar: borrar(datos.borrarContacto),
   },
@@ -63,9 +63,9 @@ export const server = {
         valor: z.number().int().min(0).max(1_000_000_000),
         etapa,
       }),
-      handler: (o) => existe(datos.guardarOportunidad(o)),
+      handler: async (o) => existe(await datos.guardarOportunidad(o)),
     }),
-    mover: defineAction({ input: z.object({ id, etapa }), handler: (o) => void datos.moverOportunidad(o.id, o.etapa) }),
+    mover: defineAction({ input: z.object({ id, etapa }), handler: (o) => datos.moverOportunidad(o.id, o.etapa) }),
     borrar: borrar(datos.borrarOportunidad),
   },
 
@@ -84,10 +84,10 @@ export const server = {
         notas: texto(2000),
         estado: z.enum(['pendiente', 'confirmada']),
       }),
-      handler: (c) => {
-        const choque = datos.citaQueChoca(c.inicio, c.minutos, c.id);
+      handler: async (c) => {
+        const choque = await datos.citaQueChoca(c.inicio, c.minutos, c.id);
         if (choque) throw new ActionError({ code: 'CONFLICT', message: `A las ${hora(choque.inicio)} ya tienes «${choque.titulo}».` });
-        return existe(datos.guardarCita(c));
+        return existe(await datos.guardarCita(c));
       },
     }),
     borrar: borrar(datos.borrarCita),
@@ -101,7 +101,7 @@ export const server = {
         contenido: requerido(200_000, 'Escribe el contenido'),
         activo: z.boolean(),
       }),
-      handler: (a) => existe(guardarArticulo(a)),
+      handler: async (a) => existe(await guardarArticulo(a)),
     }),
     borrar: borrar(borrarArticulo),
   },
@@ -136,7 +136,7 @@ export const server = {
         cuando_pasa: texto(2000),
         mensaje_pasa: texto(500),
       }),
-      handler: (a) => void datos.guardarAgente(a),
+      handler: (a) => datos.guardarAgente(a),
     }),
   },
 
@@ -149,8 +149,8 @@ export const server = {
           if (problema) ctx.addIssue({ code: 'custom', message: problema });
         }),
       }),
-      handler: ({ clave }) => {
-        guardarClave(clave);
+      handler: async ({ clave }) => {
+        await guardarClave(clave);
         return conexion();
       },
     }),
@@ -160,22 +160,22 @@ export const server = {
     listar: defineAction({ input: nada, handler: () => datos.listarConversaciones() }),
     leer: defineAction({
       input: z.object({ id }),
-      handler: ({ id }) => {
-        const conversacion = existe(datos.leerConversacion(id));
-        const contacto = conversacion.contacto_id ? datos.leerContacto(conversacion.contacto_id) : undefined;
-        return { conversacion, mensajes: datos.leerMensajes(id), contacto };
+      handler: async ({ id }) => {
+        const conversacion = existe(await datos.leerConversacion(id));
+        const contacto = conversacion.contacto_id ? await datos.leerContacto(conversacion.contacto_id) : undefined;
+        return { conversacion, mensajes: await datos.leerMensajes(id), contacto };
       },
     }),
     responder: defineAction({
       input: z.object({ id, texto: requerido(4000, 'Escribe la respuesta') }),
-      handler: ({ id, texto }) => {
-        existe(datos.leerConversacion(id));
-        datos.responderComoPersona(id, texto);
+      handler: async ({ id, texto }) => {
+        existe(await datos.leerConversacion(id));
+        await datos.responderComoPersona(id, texto);
       },
     }),
     modo: defineAction({
       input: z.object({ id, modo: z.enum(['agente', 'persona']) }),
-      handler: ({ id, modo }) => void datos.cambiarModo(id, modo),
+      handler: ({ id, modo }) => datos.cambiarModo(id, modo),
     }),
     borrar: borrar(datos.borrarConversacion),
   },

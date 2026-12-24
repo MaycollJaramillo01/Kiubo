@@ -3,11 +3,11 @@ import Base from '../plantillas/Base.astro';
 import Conversaciones from '../pantallas/Conversaciones.tsx';
 import { leerContacto, leerConversacion, leerMensajes, listarConversaciones } from '../lib/datos.ts';
 import { marco } from '../lib/marco.ts';
-const conversacion = leerConversacion(Number(Astro.url.searchParams.get('id')) || 0);
+const [m, lista, conversacion] = await Promise.all([marco('/conversaciones'), listarConversaciones(), leerConversacion(Number(Astro.url.searchParams.get('id')) || 0)]);
 const abierta = conversacion
-  ? { conversacion, mensajes: leerMensajes(conversacion.id), contacto: conversacion.contacto_id ? leerContacto(conversacion.contacto_id) : undefined }
+  ? { conversacion, mensajes: await leerMensajes(conversacion.id), contacto: conversacion.contacto_id ? await leerContacto(conversacion.contacto_id) : undefined }
   : null;
 ---
 <Base titulo="Conversaciones">
-  <Conversaciones client:load marco={marco('/conversaciones')} inicial={listarConversaciones()} abiertaInicial={abierta} />
+  <Conversaciones client:load marco={m} inicial={lista} abiertaInicial={abierta} />
 </Base>

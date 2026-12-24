@@ -16,9 +16,11 @@
   "dependencies": {
     "@astrojs/node": "^11.2.2",
     "@astrojs/react": "^7.1.11",
+    "@astrojs/vercel": "^12.0.3",
     "@astryxdesign/core": "^0.7.34",
     "@astryxdesign/theme-neutral": "^0.7.34",
     "@heroicons/react": "^2.2.0",
+    "@libsql/client": "^0.18.0",
     "@stylexjs/stylex": "^0.19.2",
     "astro": "^7.5.3",
     "react": "^19.3.1",

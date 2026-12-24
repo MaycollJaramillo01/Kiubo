@@ -15,22 +15,26 @@ Necesitas Node 24 o más nuevo.
 
 Si cambias `.env`, detén la plataforma y vuelve a iniciarla.
 
-## Publicarla en internet
+## Publicarla en Vercel
 
-Sirve cualquier servidor con Node 24 que tenga **disco permanente** y **HTTPS**. Sin HTTPS no podrás entrar: el navegador no guarda la sesión.
+Vercel borra los archivos después de cada uso, así que allí los datos se guardan en **Turso**, una base SQLite en internet.
 
-1. Sube el proyecto **sin** `.env`, `datos`, `node_modules` ni `dist`.
-2. Escribe en el servidor las mismas variables que hay en `.env.example`, y además:
-   - `HOST=0.0.0.0`
-   - `BASE_DE_DATOS` con una ruta dentro del disco permanente, por ejemplo `/datos/plataforma.db`
-3. Instala y prepara: `npm ci` y después `npm run build`.
-4. Inicia: `npm start`. Usa el puerto de la variable `PORT`, o el 4321.
+1. En Vercel, importa este repositorio. No cambies nada de la configuración que propone.
+2. En **Storage**, crea una base de **Turso** y conéctala al proyecto. Vercel añade solo `TURSO_DATABASE_URL` y `TURSO_AUTH_TOKEN`.
+3. En **Settings → Environment Variables**, añade:
+   - `CLAVE_ACCESO`: la contraseña para entrar. Cualquiera puede ver la pantalla de entrada, así que usa una larga.
+   - `ZONA_HORARIA`: `America/Bogota`
+   - `MONEDA`: `COP`
+4. En **Deployments**, vuelve a publicar para que tome las variables.
+5. Entra y pega tu clave de NVIDIA en **Creación**, parte **Conexión**.
 
-Un alojamiento que borra los archivos en cada publicación, o que solo ofrece funciones sueltas, no sirve: perderías los datos.
+Cada vez que subas cambios a `main`, Vercel publica la versión nueva. La base de tu computadora y la de internet son distintas: lo que escribas en una no aparece en la otra.
+
+También funciona en cualquier servidor con Node 24, disco permanente y HTTPS: `npm ci`, `npm run build` y `npm start`, con `HOST=0.0.0.0` y las variables de `.env.example`.
 
 ## Copia de seguridad
 
-Todo está en `datos/plataforma.db`. Detén la plataforma y copia la carpeta `datos`. La copia puede incluir tu clave de NVIDIA: no la compartas.
+En tu computadora, todo está en `datos/plataforma.db`. Detén la plataforma y copia la carpeta `datos`. En Vercel, las copias se hacen desde el panel de Turso. Cualquiera de las dos puede incluir tu clave de NVIDIA: no las compartas.
 
 ## Comandos
 

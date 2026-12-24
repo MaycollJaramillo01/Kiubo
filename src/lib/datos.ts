@@ -7,22 +7,26 @@ import { AJUSTES, type Agente, type Autor, type Cita, type Contacto, type Conver
 type FilaContacto = Omit<Contacto, 'etiquetas'> & { etiquetas: string };
 const aContacto = (f: FilaContacto): Contacto => ({ ...f, etiquetas: JSON.parse(f.etiquetas) });
 
-export const listarContactos = () => todas<FilaContacto>('SELECT * FROM contactos').map(aContacto).sort((a, b) => a.nombre.localeCompare(b.nombre, 'es'));
-export const leerContacto = (id: number) => {
-  const f = una<FilaContacto>('SELECT * FROM contactos WHERE id = ?', id);
+export const listarContactos = async () => (await todas<FilaContacto>('SELECT * FROM contactos')).map(aContacto).sort((a, b) => a.nombre.localeCompare(b.nombre, 'es'));
+export const leerContacto = async (id: number) => {
+  const f = await una<FilaContacto>('SELECT * FROM contactos WHERE id = ?', id);
   return f && aContacto(f);
 };
-export function guardarContacto(c: Omit<Contacto, 'id' | 'creado'> & { id?: number }) {
+export async function guardarContacto(c: Omit<Contacto, 'id' | 'creado'> & { id?: number }) {
   const valores = [c.nombre, c.telefono, c.correo, JSON.stringify(c.etiquetas), c.notas];
-  if (c.id) {
-    correr('UPDATE contactos SET nombre = ?, telefono = ?, correo = ?, etiquetas = ?, notas = ? WHERE id = ?', ...valores, c.id);
-    return leerContacto(c.id);
-  }
-  return leerContacto(
-    insertar('INSERT INTO contactos (nombre, telefono, correo, etiquetas, notas, creado) VALUES (?, ?, ?, ?, ?, ?)', ...valores, ahora()),
-  );
+  const f = c.id
+    ? await una<FilaContacto>('UPDATE contactos SET nombre = ?, telefono = ?, correo = ?, etiquetas = ?, notas = ? WHERE id = ? RETURNING *', ...valores, c.id)
+    : await una<FilaContacto>('INSERT INTO contactos (nombre, telefono, correo, etiquetas, notas, creado) VALUES (?, ?, ?, ?, ?, ?) RETURNING *', ...valores, ahora());
+  return f && aContacto(f);
 }
-export const borrarContacto = (id: number) => correr('DELETE FROM contactos WHERE id = ?', id);
+// Suelta primero lo que apunta al contacto: no se confía en que la base de internet lo haga sola.
+export const borrarContacto = (id: number) =>
+  juntos(
+    ['UPDATE conversaciones SET contacto_id = NULL WHERE contacto_id = ?', id],
+    ['UPDATE oportunidades SET contacto_id = NULL WHERE contacto_id = ?', id],
+    ['UPDATE citas SET contacto_id = NULL WHERE contacto_id = ?', id],
+    ['DELETE FROM contactos WHERE id = ?', id],
+  );
 
 // ---------- Conversaciones
 const CONVERSACION = `
@@ -39,38 +43,38 @@ export const leerConversacion = (id: number) => una<Conversacion>(`${CONVERSACIO
 export const leerMensajes = (id: number) =>
   todas<Mensaje>('SELECT id, autor, texto, creado FROM mensajes WHERE conversacion_id = ? ORDER BY id', id);
 
-export function crearConversacion() {
-  const { activo, saludo } = leerAgente();
-  const id = insertar('INSERT INTO conversaciones (modo, actualizada) VALUES (?, ?)', activo ? 'agente' : 'persona', ahora());
-  if (activo && saludo) agregarMensaje(id, 'agente', saludo);
+export async function crearConversacion() {
+  const { activo, saludo } = await leerAgente();
+  const id = await insertar('INSERT INTO conversaciones (modo, actualizada) VALUES (?, ?)', activo ? 'agente' : 'persona', ahora());
+  if (activo && saludo) await agregarMensaje(id, 'agente', saludo);
   return id;
 }
-export function agregarMensaje(conversacion: number, autor: Autor, texto: string) {
-  return juntos(() => {
-    const creado = ahora();
-    const id = insertar('INSERT INTO mensajes (conversacion_id, autor, texto, creado) VALUES (?, ?, ?, ?)', conversacion, autor, texto, creado);
-    correr('UPDATE conversaciones SET actualizada = ? WHERE id = ?', creado, conversacion);
-    return id;
-  });
+export async function agregarMensaje(conversacion: number, autor: Autor, texto: string) {
+  const creado = ahora();
+  await juntos(
+    ['INSERT INTO mensajes (conversacion_id, autor, texto, creado) VALUES (?, ?, ?, ?)', conversacion, autor, texto, creado],
+    ['UPDATE conversaciones SET actualizada = ? WHERE id = ?', creado, conversacion],
+  );
 }
 export const cambiarModo = (id: number, modo: Modo, motivo = '') =>
   correr('UPDATE conversaciones SET modo = ?, motivo = ? WHERE id = ?', modo, motivo, id);
-export function responderComoPersona(id: number, texto: string) {
-  cambiarModo(id, 'persona');
-  agregarMensaje(id, 'persona', texto);
+export async function responderComoPersona(id: number, texto: string) {
+  await cambiarModo(id, 'persona');
+  await agregarMensaje(id, 'persona', texto);
 }
-export const borrarConversacion = (id: number) => correr('DELETE FROM conversaciones WHERE id = ?', id);
+export const borrarConversacion = (id: number) =>
+  juntos(['DELETE FROM mensajes WHERE conversacion_id = ?', id], ['DELETE FROM conversaciones WHERE id = ?', id]);
 export const vincularContacto = (conversacion: number, contacto: number) =>
   correr('UPDATE conversaciones SET contacto_id = ? WHERE id = ?', contacto, conversacion);
 
 // ---------- Embudo
 const OPORTUNIDAD = 'SELECT o.*, c.nombre AS contacto FROM oportunidades o LEFT JOIN contactos c ON c.id = o.contacto_id';
 export const listarOportunidades = () => todas<Oportunidad>(`${OPORTUNIDAD} ORDER BY o.id DESC`);
-export function guardarOportunidad(o: Omit<Oportunidad, 'id' | 'contacto'> & { id?: number }) {
+export async function guardarOportunidad(o: Omit<Oportunidad, 'id' | 'contacto'> & { id?: number }) {
   const valores = [o.titulo, o.contacto_id, o.valor, o.etapa];
   let id = o.id;
-  if (id) correr('UPDATE oportunidades SET titulo = ?, contacto_id = ?, valor = ?, etapa = ? WHERE id = ?', ...valores, id);
-  else id = insertar('INSERT INTO oportunidades (titulo, contacto_id, valor, etapa) VALUES (?, ?, ?, ?)', ...valores);
+  if (id) await correr('UPDATE oportunidades SET titulo = ?, contacto_id = ?, valor = ?, etapa = ? WHERE id = ?', ...valores, id);
+  else id = await insertar('INSERT INTO oportunidades (titulo, contacto_id, valor, etapa) VALUES (?, ?, ?, ?)', ...valores);
   return una<Oportunidad>(`${OPORTUNIDAD} WHERE o.id = ?`, id);
 }
 export const moverOportunidad = (id: number, etapa: Etapa) => correr('UPDATE oportunidades SET etapa = ? WHERE id = ?', etapa, id);
@@ -81,25 +85,25 @@ const CITA = 'SELECT a.*, c.nombre AS contacto FROM citas a LEFT JOIN contactos 
 export const listarCitas = (desde: string, hasta: string) =>
   todas<Cita>(`${CITA} WHERE a.inicio >= ? AND a.inicio < ? ORDER BY a.inicio`, desde, hasta);
 // La primera cita que se cruza con ese horario, si hay alguna.
-export function citaQueChoca(inicio: string, minutos: number, salvo = 0) {
+export async function citaQueChoca(inicio: string, minutos: number, salvo = 0) {
   const fin = aTexto(new Date(new Date(inicio).getTime() + minutos * 60_000));
   const desde = aTexto(new Date(new Date(inicio).getTime() - 720 * 60_000));
-  return todas<Cita>(`${CITA} WHERE a.id <> ? AND a.inicio > ? AND a.inicio < ? ORDER BY a.inicio`, salvo, desde, fin).find(
+  return (await todas<Cita>(`${CITA} WHERE a.id <> ? AND a.inicio > ? AND a.inicio < ? ORDER BY a.inicio`, salvo, desde, fin)).find(
     (c) => new Date(c.inicio).getTime() + c.minutos * 60_000 > new Date(inicio).getTime(),
   );
 }
-export function guardarCita(c: Omit<Cita, 'id' | 'contacto'> & { id?: number }) {
+export async function guardarCita(c: Omit<Cita, 'id' | 'contacto'> & { id?: number }) {
   const valores = [c.titulo, c.contacto_id, c.inicio, c.minutos, c.notas, c.estado];
   let id = c.id;
-  if (id) correr('UPDATE citas SET titulo = ?, contacto_id = ?, inicio = ?, minutos = ?, notas = ?, estado = ? WHERE id = ?', ...valores, id);
-  else id = insertar('INSERT INTO citas (titulo, contacto_id, inicio, minutos, notas, estado) VALUES (?, ?, ?, ?, ?, ?)', ...valores);
+  if (id) await correr('UPDATE citas SET titulo = ?, contacto_id = ?, inicio = ?, minutos = ?, notas = ?, estado = ? WHERE id = ?', ...valores, id);
+  else id = await insertar('INSERT INTO citas (titulo, contacto_id, inicio, minutos, notas, estado) VALUES (?, ?, ?, ?, ?, ?)', ...valores);
   return una<Cita>(`${CITA} WHERE a.id = ?`, id);
 }
 export const borrarCita = (id: number) => correr('DELETE FROM citas WHERE id = ?', id);
 
 // ---------- Agente
-export function leerAgente(): Agente {
-  const { id, ajustes, ...f } = una<Record<string, string | number>>('SELECT * FROM agente WHERE id = 1')!;
+export async function leerAgente(): Promise<Agente> {
+  const { id, ajustes, ...f } = (await una<Record<string, string | number>>('SELECT * FROM agente WHERE id = 1'))!;
   return {
     ...AJUSTES,
     trato: f.tono === 'profesional' ? 'usted' : 'tu',
@@ -111,8 +115,8 @@ export function leerAgente(): Agente {
     pasa_a_persona: !!f.pasa_a_persona,
   };
 }
-export function guardarAgente({ nombre, negocio, tono, comportamiento, limites, saludo, activo, guarda_contactos, agenda_citas, pasa_a_persona, ...ajustes }: Agente) {
-  correr(
+export async function guardarAgente({ nombre, negocio, tono, comportamiento, limites, saludo, activo, guarda_contactos, agenda_citas, pasa_a_persona, ...ajustes }: Agente) {
+  await correr(
     `UPDATE agente SET nombre = ?, negocio = ?, tono = ?, comportamiento = ?, limites = ?, saludo = ?,
        activo = ?, guarda_contactos = ?, agenda_citas = ?, pasa_a_persona = ?, ajustes = ? WHERE id = 1`,
     nombre, negocio, tono, comportamiento, limites, saludo,

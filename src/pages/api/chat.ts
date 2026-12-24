@@ -11,9 +11,9 @@ export const POST: APIRoute = async ({ request }) => {
   const r = entrada.safeParse(await request.json().catch(() => null));
   if (!r.success) return Response.json({ message: 'Escribe un mensaje de hasta 2000 caracteres.' }, { status: 400 });
 
-  const id = r.data.conversacion ?? crearConversacion();
-  if (r.data.conversacion && !leerConversacion(id)) return Response.json({ message: 'Esa conversación ya no existe.' }, { status: 404 });
-  agregarMensaje(id, 'cliente', r.data.texto);
+  const id = r.data.conversacion ?? (await crearConversacion());
+  if (r.data.conversacion && !(await leerConversacion(id))) return Response.json({ message: 'Esa conversación ya no existe.' }, { status: 404 });
+  await agregarMensaje(id, 'cliente', r.data.texto);
 
   const corte = new AbortController();
   const eventos = atender(id, corte.signal);

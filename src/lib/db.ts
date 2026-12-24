@@ -1,17 +1,16 @@
-import { DatabaseSync, type SQLInputValue } from 'node:sqlite';
-import { mkdirSync } from 'node:fs';
-import { dirname } from 'node:path';
+// Dónde se guarda todo. En tu computadora, en un archivo SQLite. En Vercel, en Turso: también es SQLite,
+// pero en internet, porque Vercel borra los archivos después de cada uso.
 
-// ponytail: un archivo SQLite y un solo servidor. Si algún día hay varios servidores, pasar a Postgres.
-const archivo = process.env.BASE_DE_DATOS || 'datos/plataforma.db';
-if (archivo !== ':memory:') mkdirSync(dirname(archivo), { recursive: true });
+// Todas las fechas son la hora del negocio. Vercel no deja configurar TZ, así que se fija aquí.
+if (process.env.ZONA_HORARIA) process.env.TZ = process.env.ZONA_HORARIA;
 
-const db = new DatabaseSync(archivo);
-db.exec(`
-  PRAGMA journal_mode = WAL;
-  PRAGMA foreign_keys = ON;
-  PRAGMA busy_timeout = 3000;
+type Valor = string | number | null;
+type Orden = [sql: string, ...valores: Valor[]];
+type Resultado = { filas: unknown[]; id: number };
+// Hace todas las órdenes o ninguna.
+type Motor = (ordenes: Orden[]) => Promise<Resultado[]>;
 
+const ESQUEMA = `
   CREATE TABLE IF NOT EXISTS contactos (
     id INTEGER PRIMARY KEY,
     nombre TEXT NOT NULL,
@@ -82,32 +81,60 @@ Si no sabes algo, dilo y ofrece pasar la conversación a una persona.',
   );
   INSERT OR IGNORE INTO agente (id) VALUES (1);
   CREATE TABLE IF NOT EXISTS sesiones (huella TEXT PRIMARY KEY, expira INTEGER NOT NULL);
+  CREATE TABLE IF NOT EXISTS intentos (momento INTEGER NOT NULL);
   CREATE TABLE IF NOT EXISTS conexiones (nombre TEXT PRIMARY KEY, clave TEXT NOT NULL);
-`);
-// Bases creadas antes de que el agente tuviera más ajustes. El texto de fábrica repetía lo que ahora se elige en pantalla.
-if (!db.prepare('PRAGMA table_info(agente)').all().some((c) => c.name === 'ajustes'))
-  db.exec(`
-    ALTER TABLE agente ADD COLUMN ajustes TEXT NOT NULL DEFAULT '{}';
-    UPDATE agente SET comportamiento = 'Haz una sola pregunta por mensaje.
+`;
+
+async function enInternet(url: string): Promise<Motor> {
+  const { createClient } = await import('@libsql/client/web');
+  const turso = createClient({ url, authToken: process.env.TURSO_AUTH_TOKEN });
+  await turso.executeMultiple(ESQUEMA);
+  return async (ordenes) => {
+    const soloLee = ordenes.every(([sql]) => /^\s*SELECT/i.test(sql));
+    const r = await turso.batch(ordenes.map(([sql, ...args]) => ({ sql, args })), soloLee ? 'read' : 'write');
+    return r.map((x) => ({
+      filas: x.rows.map((f) => Object.fromEntries(x.columns.map((c, i) => [c, f[i]]))),
+      id: Number(x.lastInsertRowid ?? 0),
+    }));
+  };
+}
+
+async function enArchivo(archivo: string): Promise<Motor> {
+  const [{ DatabaseSync }, { mkdirSync }, { dirname }] = await Promise.all([import('node:sqlite'), import('node:fs'), import('node:path')]);
+  if (archivo !== ':memory:') mkdirSync(dirname(archivo), { recursive: true });
+  const db = new DatabaseSync(archivo);
+  db.exec(`PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON; PRAGMA busy_timeout = 3000; ${ESQUEMA}`);
+  // Bases creadas antes de que el agente tuviera más ajustes. El texto de fábrica repetía lo que ahora se elige en pantalla.
+  if (!db.prepare('PRAGMA table_info(agente)').all().some((c) => c.name === 'ajustes'))
+    db.exec(`
+      ALTER TABLE agente ADD COLUMN ajustes TEXT NOT NULL DEFAULT '{}';
+      UPDATE agente SET comportamiento = 'Haz una sola pregunta por mensaje.
 Si no entiendes lo que piden, pregunta antes de responder.' WHERE comportamiento = 'Responde en 2 a 4 líneas.
 Haz una sola pregunta por mensaje.
 Si la persona muestra interés, pide su nombre y su teléfono.';
-  `);
-
-type Valor = SQLInputValue;
-export const todas = <T>(sql: string, ...p: Valor[]) => db.prepare(sql).all(...p) as T[];
-export const una = <T>(sql: string, ...p: Valor[]) => db.prepare(sql).get(...p) as T | undefined;
-export const correr = (sql: string, ...p: Valor[]) => db.prepare(sql).run(...p);
-export const insertar = (sql: string, ...p: Valor[]) => Number(correr(sql, ...p).lastInsertRowid);
-
-export function juntos<T>(tarea: () => T): T {
-  db.exec('BEGIN IMMEDIATE');
-  try {
-    const r = tarea();
-    db.exec('COMMIT');
-    return r;
-  } catch (error) {
-    db.exec('ROLLBACK');
-    throw error;
-  }
+    `);
+  return async (ordenes) => {
+    db.exec('BEGIN IMMEDIATE');
+    try {
+      const r = ordenes.map(([sql, ...valores]) => {
+        const s = db.prepare(sql);
+        return s.columns().length ? { filas: s.all(...valores), id: 0 } : { filas: [], id: Number(s.run(...valores).lastInsertRowid) };
+      });
+      db.exec('COMMIT');
+      return r;
+    } catch (error) {
+      db.exec('ROLLBACK');
+      throw error;
+    }
+  };
 }
+
+const { TURSO_DATABASE_URL, BASE_DE_DATOS, VERCEL } = process.env;
+if (VERCEL && !TURSO_DATABASE_URL) throw new Error('Falta la base de datos. En Vercel, abre Storage, crea una de Turso y conéctala a este proyecto.');
+const motor = TURSO_DATABASE_URL ? await enInternet(TURSO_DATABASE_URL) : await enArchivo(BASE_DE_DATOS || 'datos/plataforma.db');
+
+export const juntos = (...ordenes: Orden[]) => motor(ordenes);
+export const todas = async <T>(...orden: Orden) => (await motor([orden]))[0].filas as T[];
+export const una = async <T>(...orden: Orden) => (await todas<T>(...orden))[0] as T | undefined;
+export const correr = async (...orden: Orden) => void (await motor([orden]));
+export const insertar = async (...orden: Orden) => (await motor([orden]))[0].id;

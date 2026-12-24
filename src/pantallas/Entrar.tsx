@@ -10,7 +10,7 @@ import { Entorno, Marca } from '../componentes/Marco.tsx';
 
 export default function Entrar({ falta }: { falta: boolean }) {
   const [clave, setClave] = useState('');
-  const [error, setError] = useState(falta ? 'Falta CLAVE_ACCESO en el archivo .env.' : '');
+  const [error, setError] = useState(falta ? 'Falta CLAVE_ACCESO en la configuración del servidor.' : '');
   const [enviando, setEnviando] = useState(false);
   const campo = useRef<HTMLDivElement>(null);
 

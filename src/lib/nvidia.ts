@@ -18,11 +18,14 @@ export class ErrorDelModelo extends Error {}
 export const modelo = () => process.env.NVIDIA_MODEL || 'nvidia/nemotron-3.5-lightning-30b-a3b';
 
 // La clave escrita en pantalla manda sobre la del archivo .env.
-const deLaPantalla = () => una<{ clave: string }>("SELECT clave FROM conexiones WHERE nombre = 'nvidia'")?.clave;
-const leerClave = () => deLaPantalla() || process.env.NVIDIA_API_KEY || '';
-export const hayClave = () => !!leerClave();
+const deLaPantalla = async () => (await una<{ clave: string }>("SELECT clave FROM conexiones WHERE nombre = 'nvidia'"))?.clave;
+const leerClave = async () => (await deLaPantalla()) || process.env.NVIDIA_API_KEY || '';
+export const hayClave = async () => !!(await leerClave());
 export const guardarClave = (clave: string) => correr("INSERT OR REPLACE INTO conexiones (nombre, clave) VALUES ('nvidia', ?)", clave);
-export const conexion = (): Conexion => ({ origen: deLaPantalla() ? 'pantalla' : hayClave() ? 'archivo' : null, fin: leerClave().slice(-4), modelo: modelo() });
+export async function conexion(): Promise<Conexion> {
+  const [pantalla, clave] = await Promise.all([deLaPantalla(), leerClave()]);
+  return { origen: pantalla ? 'pantalla' : clave ? 'archivo' : null, fin: clave.slice(-4), modelo: modelo() };
+}
 
 const AVISOS: Record<number, string> = {
   401: 'NVIDIA rechazó la clave. Cámbiala en Creación, en la parte Conexión.',
@@ -73,7 +76,7 @@ function parcial(json: string) {
 }
 
 export async function* pedirModelo(mensajes: MensajeModelo[], herramientas: object[], corte: AbortSignal): AsyncGenerator<string, Llamada[]> {
-  const clave = leerClave();
+  const clave = await leerClave();
   if (!clave) throw new ErrorDelModelo('Falta la clave de NVIDIA. Pégala en Creación, en la parte Conexión.');
 
   let r: Response;

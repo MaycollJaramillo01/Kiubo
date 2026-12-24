@@ -3,7 +3,8 @@ import Base from '../plantillas/Base.astro';
 import Contactos from '../pantallas/Contactos.tsx';
 import { listarContactos } from '../lib/datos.ts';
 import { marco } from '../lib/marco.ts';
+const [m, contactos] = await Promise.all([marco('/contactos'), listarContactos()]);
 ---
 <Base titulo="Contactos">
-  <Contactos client:load marco={marco('/contactos')} inicial={listarContactos()} abrir={Number(Astro.url.searchParams.get('id')) || null} />
+  <Contactos client:load marco={m} inicial={contactos} abrir={Number(Astro.url.searchParams.get('id')) || null} />
 </Base>
