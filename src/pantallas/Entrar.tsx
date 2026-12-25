@@ -5,48 +5,70 @@ import { Card } from '@astryxdesign/core/Card';
 import { Center } from '@astryxdesign/core/Center';
 import { Heading } from '@astryxdesign/core/Heading';
 import { HStack, VStack } from '@astryxdesign/core/Layout';
+import { Text } from '@astryxdesign/core/Text';
 import { TextInput } from '@astryxdesign/core/TextInput';
 import { Entorno, Marca } from '../componentes/Marco.tsx';
+import { MINIMO_CLAVE } from '../lib/tipos.ts';
 
-export default function Entrar({ falta }: { falta: boolean }) {
+// `estreno`: todavía no hay contraseña, así que la crea quien abre la página por primera vez.
+export default function Entrar({ estreno }: { estreno: boolean }) {
   const [clave, setClave] = useState('');
-  const [error, setError] = useState(falta ? 'Falta CLAVE_ACCESO en la configuración del servidor.' : '');
+  const [otraVez, setOtraVez] = useState('');
+  const [error, setError] = useState<{ aviso: string; repetida?: boolean }>();
   const [enviando, setEnviando] = useState(false);
-  const campo = useRef<HTMLDivElement>(null);
+  const formulario = useRef<HTMLFormElement>(null);
 
-  async function entrar() {
+  async function enviar() {
+    if (estreno && [...clave].length < MINIMO_CLAVE) return fallar(`Usa ${MINIMO_CLAVE} letras o más. Una frase corta sirve.`);
+    if (estreno && clave !== otraVez) return fallar('No es igual a la primera. Escríbela otra vez.', true);
     setEnviando(true);
-    const { error } = await actions.entrar({ clave }).catch(() => ({ error: { message: 'No hay conexión con el servidor.' } }));
+    const { error } = await actions[estreno ? 'estrenar' : 'entrar']({ clave }).catch(() => ({ error: { message: 'No hay conexión con el servidor.' } }));
     if (!error) return void (location.href = '/');
     setEnviando(false);
-    setError(error.message);
-    campo.current?.classList.remove('is-shaking');
-    void campo.current?.offsetWidth; // reinicia la animación
-    campo.current?.classList.add('is-shaking');
+    fallar(error.message);
   }
+  function fallar(aviso: string, repetida = false) {
+    setError({ aviso, repetida });
+    const campo = formulario.current?.querySelectorAll<HTMLElement>('.t-input')[repetida ? 1 : 0];
+    campo?.classList.remove('is-shaking');
+    void campo?.offsetWidth; // reinicia la animación
+    campo?.classList.add('is-shaking');
+    campo?.querySelector('input')?.focus();
+  }
+  const estado = (repetida: boolean) => (error && !!error.repetida === repetida ? { type: 'error' as const, message: error.aviso } : undefined);
+
   return (
     <Entorno>
       <Center className="acceso">
         <Card width={360} padding={6}>
-          <form onSubmit={(e) => { e.preventDefault(); if (!enviando) void entrar(); }}>
+          <form ref={formulario} onSubmit={(e) => { e.preventDefault(); if (!enviando) void enviar(); }}>
             <VStack gap={5}>
-              <HStack gap={2} vAlign="center">
-                <Marca lado={28} />
-                <Heading level={1}>Entrar en Kiubo</Heading>
-              </HStack>
-              <div ref={campo} className="t-input">
+              <VStack gap={2}>
+                <HStack gap={2} vAlign="center">
+                  <Marca lado={28} />
+                  <Heading level={1}>{estreno ? 'Crea tu contraseña' : 'Entrar en Kiubo'}</Heading>
+                </HStack>
+                {estreno ? <Text color="secondary">Con ella vas a entrar siempre a Kiubo. Guárdala bien: solo la sabes tú.</Text> : null}
+              </VStack>
+              <div className="t-input">
                 <TextInput
                   type="password"
                   label="Contraseña"
-                  autoComplete="current-password"
+                  description={estreno ? `${MINIMO_CLAVE} letras o más. Una frase corta sirve.` : undefined}
+                  autoComplete={estreno ? 'new-password' : 'current-password'}
                   width="100%"
                   hasAutoFocus
                   value={clave}
-                  onChange={(v) => { setClave(v); setError(''); }}
-                  status={error ? { type: 'error', message: error } : undefined}
+                  onChange={(v) => { setClave(v); setError(undefined); }}
+                  status={estado(false)}
                 />
               </div>
-              <Button label="Entrar" type="submit" variant="primary" width="100%" isLoading={enviando} />
+              {estreno ? (
+                <div className="t-input">
+                  <TextInput type="password" label="Escríbela otra vez" autoComplete="new-password" width="100%" value={otraVez} onChange={(v) => { setOtraVez(v); setError(undefined); }} status={estado(true)} />
+                </div>
+              ) : null}
+              <Button label={estreno ? 'Crear y entrar' : 'Entrar'} type="submit" variant="primary" width="100%" isLoading={enviando} />
             </VStack>
           </form>
         </Card>

@@ -1,7 +1,7 @@
 import { defineMiddleware } from 'astro:middleware';
 import { GALLETA, sesionValida } from './lib/sesion.ts';
 
-const PUBLICAS = ['/entrar', '/_actions/entrar'];
+const PUBLICAS = ['/entrar', '/_actions/entrar', '/_actions/estrenar'];
 
 export const onRequest = defineMiddleware(async (ctx, next) => {
   const ruta = ctx.url.pathname.replace(/\/$/, '') || '/';

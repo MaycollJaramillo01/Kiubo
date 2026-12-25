@@ -21,6 +21,7 @@ export const OBJETIVOS = [
   { value: 'citas', label: 'Reservar citas', detalle: 'Lleva la conversación hasta dejar una cita en el calendario.', orden: 'Llevar la conversación hasta reservar una cita.' },
   { value: 'ventas', label: 'Vender', detalle: 'Ayuda a elegir y le pasa el pedido a tu equipo.', orden: 'Ayudar a la persona a elegir y dejar su pedido listo para el equipo. No cobras ni confirmas pagos.' },
 ] as const;
+export const MINIMO_CLAVE = 12;
 export const TRATOS = [
   { value: 'tu', label: 'Tú', orden: 'Tutea siempre: «¿qué buscas?», «te ayudo», «tu pedido». Nunca digas «usted», «le» ni «su», aunque la persona te hable de usted.' },
   { value: 'usted', label: 'Usted', orden: 'Habla siempre de usted: «¿qué busca?», «le ayudo», «su pedido». Nunca tutees, aunque la persona te tutee.' },

@@ -8,9 +8,9 @@ Qué hace cada módulo y qué sigue: [MODULOS.md](MODULOS.md).
 
 Necesitas Node 24 o más nuevo.
 
-1. Abre `.env`. Ahí está tu contraseña, en `CLAVE_ACCESO`. Cámbiala si quieres.
+1. Copia `.env.example` como `.env`.
 2. Ejecuta `npm install` la primera vez y luego `npm run dev`.
-3. Entra en <http://localhost:4321>.
+3. Entra en <http://localhost:4321>. La primera vez te pide crear tu contraseña.
 4. Crea una clave en <https://build.nvidia.com> y pégala en la plataforma: **Creación**, parte **Conexión**. También vale en `.env`, en `NVIDIA_API_KEY`; si están las dos, manda la de la pantalla.
 
 Si cambias `.env`, detén la plataforma y vuelve a iniciarla.
@@ -22,11 +22,13 @@ Vercel borra los archivos después de cada uso, así que allí los datos se guar
 1. En Vercel, importa este repositorio. No cambies nada de la configuración que propone.
 2. En **Storage**, crea una base de **Turso** y conéctala al proyecto. Vercel añade solo `TURSO_DATABASE_URL` y `TURSO_AUTH_TOKEN`.
 3. En **Settings → Environment Variables**, añade:
-   - `CLAVE_ACCESO`: la contraseña para entrar. Cualquiera puede ver la pantalla de entrada, así que usa una larga.
    - `ZONA_HORARIA`: `America/Bogota`
    - `MONEDA`: `COP`
 4. En **Deployments**, vuelve a publicar para que tome las variables.
-5. Entra y pega tu clave de NVIDIA en **Creación**, parte **Conexión**.
+5. Abre la página enseguida y **crea tu contraseña**: mientras no exista, puede crearla cualquiera que llegue.
+6. Pega tu clave de NVIDIA en **Creación**, parte **Conexión**.
+
+Si olvidas la contraseña, añade la variable `CLAVE_ACCESO` con una nueva y vuelve a publicar: esa manda sobre la que creaste.
 
 Cada vez que subas cambios a `main`, Vercel publica la versión nueva. La base de tu computadora y la de internet son distintas: lo que escribas en una no aparece en la otra.
 

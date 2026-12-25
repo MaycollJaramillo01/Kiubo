@@ -32,10 +32,11 @@ Object.assign(process.env, {
   NVIDIA_BASE_URL: `http://127.0.0.1:${nvidia.address().port}`,
 });
 const datos = await import('./src/lib/datos.ts');
+const { correr, todas } = await import('./src/lib/db.ts');
 const { atender, historial, instrucciones } = await import('./src/lib/agente.ts');
 const { borrarArticulo, buscarConocimiento, guardarArticulo, trocear } = await import('./src/lib/conocimiento.ts');
 const { ahora, lunesDe, normalizar, sumarDias } = await import('./src/lib/fechas.ts');
-const { entrar, sesionValida, salir } = await import('./src/lib/sesion.ts');
+const { entrar, estrenar, hayClaveDeAcceso, sesionValida, salir } = await import('./src/lib/sesion.ts');
 const { abierto, buscarHoras, horarioEnTexto, horasLibres } = await import('./src/lib/horario.ts');
 const { conexion, guardarClave, problemaConLaClave } = await import('./src/lib/nvidia.ts');
 const DE_FABRICA = await datos.leerAgente();
@@ -254,6 +255,21 @@ const pruebas = {
     await datos.agregarMensaje(id, 'cliente', 'Cuéntame');
     for await (const e of atender(id, corte.signal)) if (e.tipo === 'texto') corte.abort();
     assert.equal((await datos.leerMensajes(id)).at(-1).texto, 'Primera parte.');
+  },
+  async 'contraseña: se crea una sola vez, se guarda cifrada y la de la configuración manda'() {
+    assert.ok('error' in (await estrenar('otra-contraseña')), 'con CLAVE_ACCESO no se puede crear');
+    delete process.env.CLAVE_ACCESO;
+    assert.equal(await hayClaveDeAcceso(), false);
+    assert.match((await entrar('')).error, /Todavía no hay/);
+    const r = await Promise.all(['la primera frase', 'la segunda frase'].map(estrenar)); // dos a la vez
+    assert.deepEqual(r.map((x) => 'ficha' in x), [true, false]);
+    assert.ok(await sesionValida(r[0].ficha));
+    assert.ok(!('ficha' in (await entrar('la segunda frase'))) && 'ficha' in (await entrar('la primera frase')));
+    const [{ clave }] = await todas("SELECT clave FROM conexiones WHERE nombre = 'acceso'");
+    assert.ok(!clave.includes('frase'));
+    process.env.CLAVE_ACCESO = 'clave-de-prueba';
+    assert.ok('ficha' in (await entrar('clave-de-prueba')) && 'error' in (await entrar('la primera frase')));
+    await correr('DELETE FROM intentos');
   },
   async 'sesión: solo entra con la contraseña y se cierra de verdad'() {
     assert.ok('error' in await entrar('otra'));

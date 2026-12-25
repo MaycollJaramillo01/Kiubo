@@ -3,9 +3,9 @@ import { z } from 'astro/zod';
 import * as datos from '../lib/datos.ts';
 import { borrarArticulo, guardarArticulo } from '../lib/conocimiento.ts';
 import { hora, normalizar } from '../lib/fechas.ts';
-import { DURACION, entrar, GALLETA, salir } from '../lib/sesion.ts';
+import { DURACION, entrar, estrenar, GALLETA, salir } from '../lib/sesion.ts';
 import { conexion, guardarClave, problemaConLaClave } from '../lib/nvidia.ts';
-import { ETAPAS, LARGOS, MOMENTOS, OBJETIVOS, PIDE, TONOS, TRATOS } from '../lib/tipos.ts';
+import { ETAPAS, LARGOS, MINIMO_CLAVE, MOMENTOS, OBJETIVOS, PIDE, TONOS, TRATOS } from '../lib/tipos.ts';
 
 const id = z.number().int().positive();
 const texto = (tope: number) => z.string().trim().max(tope, `Máximo ${tope} caracteres`);
@@ -22,15 +22,19 @@ function existe<T>(fila: T | undefined): T {
 const nada = z.object({});
 const borrar = (tarea: (id: number) => Promise<unknown>) => defineAction({ input: z.object({ id }), handler: async ({ id }) => void (await tarea(id)) });
 
-export const server = {
-  entrar: defineAction({
-    input: z.object({ clave: z.string().max(200) }),
+const acceso = (tarea: typeof entrar, minimo: number) =>
+  defineAction({
+    input: z.object({ clave: z.string().min(minimo).max(200) }),
     handler: async ({ clave }, ctx) => {
-      const r = await entrar(clave);
+      const r = await tarea(clave);
       if ('error' in r) throw new ActionError({ code: 'UNAUTHORIZED', message: r.error });
       ctx.cookies.set(GALLETA, r.ficha, { httpOnly: true, sameSite: 'lax', secure: import.meta.env.PROD, path: '/', maxAge: DURACION });
     },
-  }),
+  });
+
+export const server = {
+  entrar: acceso(entrar, 0),
+  estrenar: acceso(estrenar, MINIMO_CLAVE),
   salir: defineAction({
     input: nada,
     handler: async (_, ctx) => {

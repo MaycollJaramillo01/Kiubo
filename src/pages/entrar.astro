@@ -3,5 +3,6 @@ import Base from '../plantillas/Base.astro';
 import Entrar from '../pantallas/Entrar.tsx';
 import { GALLETA, hayClaveDeAcceso, sesionValida } from '../lib/sesion.ts';
 if (await sesionValida(Astro.cookies.get(GALLETA)?.value)) return Astro.redirect('/');
+const estreno = !(await hayClaveDeAcceso());
 ---
-<Base titulo="Entrar"><Entrar client:load falta={!hayClaveDeAcceso()} /></Base>
+<Base titulo="Entrar"><Entrar client:load {estreno} /></Base>

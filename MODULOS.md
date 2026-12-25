@@ -8,7 +8,7 @@ Los módulos 1 a 8 ya funcionan. Los del 9 en adelante son el plan para seguir.
 
 | # | Módulo | Qué hace | Pantalla |
 |---|---|---|---|
-| 1 | Acceso | Una contraseña abre la plataforma. La sesión dura 30 días. Tras 10 fallos hay que esperar 15 minutos. | `/entrar` |
+| 1 | Acceso | Una contraseña abre la plataforma. Se crea en pantalla la primera vez. La sesión dura 30 días. Tras 10 fallos hay que esperar 15 minutos. | `/entrar` |
 | 2 | Creación del agente | Seis partes, explicadas abajo: quién es, conversación, datos que pide, situaciones, citas y equipo, y conexión. Se puede empezar con un ejemplo de siete tipos de negocio. | `/agente` |
 | 3 | Conocimiento | Cinco preguntas sencillas que se responden ahí mismo (precios, horario, ubicación, pagos y cambios) y los temas que quieras añadir. También trae texto de un archivo `.txt` o `.md`. | `/conocimiento` |
 | 4 | Chat de prueba | Le escribes como cliente y responde por partes. | `/agente`, a la derecha |
