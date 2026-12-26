@@ -60,7 +60,7 @@ const TRAMOS = new RegExp(`\\b(?:de|desde) ${UNA_HORA} (?:a|hasta) ${UNA_HORA}|\
 const HORAS = new RegExp(`(\\blas? )?\\b(${NUM})(?=\\b|[ap]m\\b)(?::(\\d\\d))?( y media| y cuarto)?(?: ?(${PARTE}))?`, 'g');
 const FECHAS = new RegExp(`\\b(?:${SEMANA}|el|dia) (\\d{1,2})\\b|\\b(\\d{1,2})(?:/\\d{1,2}| (?:de )?${MES})\\b|\\b${MES} (\\d{1,2})\\b`, 'g');
 
-function nombra(m: Pick<Mensaje, 'autor' | 'texto' | 'creado'>) {
+export function nombra(m: Pick<Mensaje, 'autor' | 'texto' | 'creado'>) {
   const horas: string[] = [];
   const resto = m.texto.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase().replace(/\s+/g, ' ').replace(TRAMOS, ' ')
     .replace(/\bmedio ?dia\b/g, '12:00 pm')

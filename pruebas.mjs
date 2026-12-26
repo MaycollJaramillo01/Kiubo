@@ -203,16 +203,24 @@ const pruebas = {
     const id = await nueva();
     guion.push(
       { usa: [['guardar_contacto', { nombre: 'Ana Mejía', telefono: '9999-0000', interes: 'Página web' }], ['agendar_cita', { titulo: 'Reunión', inicio: `${manana}T15:00` }]] },
-      { texto: ['Listo, Ana.'] },
+      { usa: [['responder', { mensaje: '¿Te aparto una cita?' }]] },
     );
     const e = await hablar(id, 'Soy Ana Mejía, 9999-0000, quiero una página web. Mañana a las 3');
     assert.equal(e.filter((x) => x.tipo === 'accion').length, 2);
+    assert.match(e.filter((x) => x.tipo === 'texto').map((x) => x.texto).join(''), /^Listo, la cita quedó para el .* a las 3:00 p\. m\. Falta que el equipo la confirme\.$/, 'tras reservar, el cliente siempre lee su cita');
     const v = await datos.leerConversacion(id);
     assert.equal(v.contacto, 'Ana Mejía');
     const o = (await datos.listarOportunidades()).find((x) => x.contacto_id === v.contacto_id);
     assert.deepEqual([o.titulo, o.etapa], ['Página web', 'nuevo']);
     const [cita] = await datos.listarCitas(manana, sumarDias(manana, 1));
     assert.deepEqual([cita.contacto, cita.estado, cita.minutos], ['Ana Mejía', 'pendiente', 30]);
+
+    // Si el modelo falla justo después de reservar, el cliente lee su cita y no un error.
+    guion.push({ usa: [['agendar_cita', { titulo: 'Otra', inicio: `${manana}T17:00` }]] }, { estado: 429 });
+    const corta = await hablar(id, 'Y otra mañana a las 5');
+    assert.deepEqual(corta.map((x) => x.tipo), ['accion', 'texto', 'fin']);
+    assert.match(corta[1].texto, /a las 5:00 p\. m\./);
+    await datos.borrarCita((await datos.listarCitas(manana, sumarDias(manana, 1))).find((x) => x.titulo === 'Otra').id);
 
     // Repetir la misma acción no duplica nada, y otro cliente no puede ocupar esa hora.
     guion.push({ usa: [['guardar_contacto', { nombre: 'Ana Mejía' }], ['agendar_cita', { titulo: 'Reunión', inicio: `${manana}T15:00` }]] }, { texto: ['Ya está.'] });

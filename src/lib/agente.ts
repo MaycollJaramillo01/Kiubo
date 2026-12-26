@@ -5,7 +5,7 @@ import {
 } from './datos.ts';
 import { buscarConocimiento, palabras } from './conocimiento.ts';
 import { ahora, dia, fechaLarga, hora, normalizar, sumarDias } from './fechas.ts';
-import { abierto, buscarHoras, horarioEnTexto, primeraReserva, sinElegir } from './horario.ts';
+import { abierto, buscarHoras, horarioEnTexto, nombra, primeraReserva, sinElegir } from './horario.ts';
 import { ErrorDelModelo, pedirModelo, type Llamada, type MensajeModelo } from './nvidia.ts';
 import { LARGOS, MOMENTOS, OBJETIVOS, TONOS, TRATOS, type Agente, type Contacto, type Evento } from './tipos.ts';
 
@@ -156,7 +156,7 @@ export async function historial(conversacion: number): Promise<MensajeModelo[]> 
 }
 
 // Hace lo que pidió el modelo. Devuelve lo que lee el modelo y, si algo cambió, la nota que se ve en la conversación.
-export async function ejecutar(a: Agente, conversacion: number, { function: f }: Llamada): Promise<{ resultado: object; nota?: string }> {
+export async function ejecutar(a: Agente, conversacion: number, { function: f }: Llamada): Promise<{ resultado: object; nota?: string; reservada?: string }> {
   let d: Record<string, unknown>;
   try {
     d = JSON.parse(f.arguments || '{}') ?? {};
@@ -209,7 +209,7 @@ export async function ejecutar(a: Agente, conversacion: number, { function: f }:
     if (inicio <= ahora()) return { resultado: { error: 'Esa hora ya pasó. Pide otra.' } };
     // ponytail: entre mirar y guardar, otro cliente podría tomar la misma hora. Queda pendiente de confirmar; unir los dos pasos al atender por WhatsApp.
     const choque = await citaQueChoca(inicio, a.minutos);
-    if (choque && choque.contacto_id && choque.contacto_id === v.contacto_id) return { resultado: { agendada: true, estado: 'pendiente de confirmar' } };
+    if (choque && choque.contacto_id && choque.contacto_id === v.contacto_id) return { resultado: { agendada: true, siguiente: 'Esa cita ya está reservada. Usa responder y díselo.' } };
     if (choque) return { resultado: { error: 'Ese horario está ocupado. Ofrece otro sin dar detalles de la otra cita.', ...(await buscarHoras(a, inicio)) } };
     if (!abierto(a, inicio, a.minutos)) return { resultado: { error: `A esa hora no se atiende. Horario: ${horarioEnTexto(a)}.`, ...(await buscarHoras(a, inicio)) } };
     if (inicio < primeraReserva(a)) return { resultado: { error: `Hay que reservar con ${a.anticipacion} horas de anticipación.`, ...(await buscarHoras(a, inicio)) } };
@@ -224,7 +224,8 @@ export async function ejecutar(a: Agente, conversacion: number, { function: f }:
       notas: `Reservada por el agente en la conversación ${conversacion}.`, estado: 'pendiente',
     });
     return {
-      resultado: { agendada: true, estado: 'pendiente de confirmar por el equipo' },
+      resultado: { agendada: true, siguiente: `Usa responder para decirle que su cita quedó para el ${fechaLarga(inicio)} a las ${hora(inicio)} y que falta que el equipo la confirme.` },
+      reservada: inicio,
       nota: `El agente reservó una cita para el ${fechaLarga(inicio)} a las ${hora(inicio)} Falta confirmarla.`,
     };
   }
@@ -255,6 +256,12 @@ export async function* atender(conversacion: number, corte: AbortSignal): AsyncG
 
   let respuesta = '';
   let guardada = false;
+  let reservada = '';
+  // Tras reservar, el modelo a veces vuelve a preguntar «¿te aparto una cita?» o falla. Si no dice la hora, se le dice por él.
+  const diceSuCita = () => {
+    if (reservada && !nombra({ autor: 'agente', texto: respuesta, creado: ahora() }).horas.includes(reservada.slice(11, 16)))
+      respuesta = `Listo, la cita quedó para el ${fechaLarga(reservada)} a las ${hora(reservada)} Falta que el equipo la confirme.`;
+  };
   const guardar = async () => {
     if (guardada) return;
     guardada = true;
@@ -270,7 +277,11 @@ export async function* atender(conversacion: number, corte: AbortSignal): AsyncG
         const trozo = paso.value.replace(a.emojis ? /\*/g : /[*\p{Extended_Pictographic}\u{FE0F}\u{200D}]/gu, '');
         if (!trozo) continue;
         respuesta += trozo;
-        yield { tipo: 'texto', texto: trozo };
+        if (!reservada) yield { tipo: 'texto', texto: trozo };
+      }
+      if (reservada && respuesta.trim()) {
+        diceSuCita();
+        yield { tipo: 'texto', texto: respuesta };
       }
       const llamadas = paso.value;
       if (!llamadas.length) break;
@@ -279,6 +290,7 @@ export async function* atender(conversacion: number, corte: AbortSignal): AsyncG
       if (llamadas[0].function.name === 'responder') {
         if (aviso || vuelta === 5) {
           respuesta = `Ese dato no lo tengo.${a.pasa_a_persona ? ' El equipo lo puede confirmar.' : ''}`;
+          diceSuCita();
           yield { tipo: 'texto', texto: respuesta };
           break;
         }
@@ -289,7 +301,8 @@ export async function* atender(conversacion: number, corte: AbortSignal): AsyncG
 
       mensajes.push({ role: 'assistant', content: '', tool_calls: llamadas });
       for (const llamada of llamadas) {
-        const { resultado, nota } = await ejecutar(a, conversacion, llamada);
+        const { resultado, nota, reservada: cita } = await ejecutar(a, conversacion, llamada);
+        reservada = cita || reservada;
         mensajes.push({ role: 'tool', tool_call_id: llamada.id, content: JSON.stringify(resultado) });
         if (nota) {
           await agregarMensaje(conversacion, 'sistema', nota);
@@ -303,8 +316,14 @@ export async function* atender(conversacion: number, corte: AbortSignal): AsyncG
     await guardar();
     yield { tipo: 'fin' };
   } catch (error) {
+    if (error instanceof ErrorDelModelo) diceSuCita();
     await guardar();
     if (corte.aborted) return;
+    if (reservada && error instanceof ErrorDelModelo) {
+      yield { tipo: 'texto', texto: respuesta };
+      yield { tipo: 'fin' };
+      return;
+    }
     if (!(error instanceof ErrorDelModelo)) console.error('Agente', error);
     yield { tipo: 'error', texto: error instanceof ErrorDelModelo ? error.message : 'El agente falló al responder. Vuelve a probar.' };
   } finally {
