@@ -38,7 +38,7 @@ const { borrarArticulo, buscarConocimiento, guardarArticulo, trocear } = await i
 const { ahora, lunesDe, normalizar, sumarDias } = await import('./src/lib/fechas.ts');
 const { entrar, estrenar, hayClaveDeAcceso, sesionValida, salir } = await import('./src/lib/sesion.ts');
 const { abierto, buscarHoras, horarioEnTexto, horasLibres, sinElegir } = await import('./src/lib/horario.ts');
-const { conexion, guardarClave, problemaConLaClave } = await import('./src/lib/nvidia.ts');
+const { conexion, guardarClave, pedirModelo, problemaConLaClave } = await import('./src/lib/nvidia.ts');
 const DE_FABRICA = await datos.leerAgente();
 // Para que las pruebas no dependan del día en que se ejecutan.
 const SIEMPRE = Array(7).fill({ desde: '08:00', hasta: '20:00' });
@@ -189,6 +189,19 @@ const pruebas = {
     assert.match(leido(await hablar(id, '¿Cuánto tarda a Pasto?')), /^Ese dato no lo tengo/, 'un plazo que nadie escribió no se entrega');
     await borrarArticulo(cambios.id);
   },
+  async 'agente: si NVIDIA está saturada, espera y reintenta sin que se note'() {
+    const id = await nueva();
+    guion.push({ estado: 429 }, { usa: [['responder', { pregunta: 'nada', dato: 'ninguna', revision: 'no preguntó', mensaje: 'Hola.' }]] });
+    assert.deepEqual((await hablar(id, 'Buenas')).map((x) => x.tipo), ['texto', 'fin']);
+    guion.push({ estado: 429 });
+    await assert.rejects(pedirModelo([{ role: 'user', content: 'x' }], [], new AbortController().signal, Date.now()).next(), /límite de solicitudes/, 'sin tiempo, avisa');
+    const corte = new AbortController();
+    guion.push({ estado: 429 });
+    setTimeout(() => corte.abort(), 300);
+    const antes = Date.now();
+    await assert.rejects(pedirModelo([{ role: 'user', content: 'x' }], [], corte.signal, antes + 40_000).next());
+    assert.ok(Date.now() - antes < 2000, 'si la persona lo detiene, no sigue esperando');
+  },
   async 'agente: no guarda datos que el cliente no escribió'() {
     const id = await nueva();
     guion.push({ usa: [['guardar_contacto', { nombre: 'Lía' }]] }, { texto: ['¿Cómo te llamas?'] });
@@ -215,8 +228,16 @@ const pruebas = {
     const [cita] = await datos.listarCitas(manana, sumarDias(manana, 1));
     assert.deepEqual([cita.contacto, cita.estado, cita.minutos], ['Ana Mejía', 'pendiente', 30]);
 
+    // La reserva trae los datos: con una sola acción queda el contacto y la cita.
+    const directa = await nueva();
+    guion.push({ usa: [['agendar_cita', { titulo: 'Directa', inicio: `${manana}T11:00`, nombre: 'Sara Gil', telefono: '300 555 0144' }]] }, { usa: [['responder', { mensaje: 'Quedó a las 11:00 a. m.' }]] });
+    assert.deepEqual((await hablar(directa, 'Mañana a las 11, soy Sara Gil, 300 555 0144')).map((x) => x.tipo), ['accion', 'accion', 'texto', 'fin']);
+    const suya = (await datos.listarCitas(manana, sumarDias(manana, 1))).find((x) => x.titulo === 'Directa');
+    assert.equal(suya.contacto, 'Sara Gil');
+    await datos.borrarCita(suya.id);
+
     // Si el modelo falla justo después de reservar, el cliente lee su cita y no un error.
-    guion.push({ usa: [['agendar_cita', { titulo: 'Otra', inicio: `${manana}T17:00` }]] }, { estado: 429 });
+    guion.push({ usa: [['agendar_cita', { titulo: 'Otra', inicio: `${manana}T17:00` }]] }, { estado: 500 });
     const corta = await hablar(id, 'Y otra mañana a las 5');
     assert.deepEqual(corta.map((x) => x.tipo), ['accion', 'texto', 'fin']);
     assert.match(corta[1].texto, /a las 5:00 p\. m\./);

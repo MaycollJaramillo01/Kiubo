@@ -1,4 +1,5 @@
 // El único archivo que habla con NVIDIA.
+import { setTimeout as esperar } from 'node:timers/promises';
 import { palabras } from './conocimiento.ts';
 import { correr, una } from './db.ts';
 import type { Conexion } from './tipos.ts';
@@ -106,14 +107,19 @@ function inventa(json: string, mensajes: MensajeModelo[]) {
   return /que est[áé]n? en conocimiento/i.test(dato) || suyas.filter((p) => visto.includes(p)).length < suyas.length * 0.8;
 }
 
+// La clave gratuita deja pasar unas 5 solicitudes seguidas y vuelve a contestar entre 3 y 10 segundos después.
+const SATURADO = [429, 502, 503, 504];
+const PAUSA = 3000;
+
 // Un mensaje inventado no se entrega: vuelve como acción «responder» y decide quien llama.
-export async function* pedirModelo(mensajes: MensajeModelo[], herramientas: object[], corte: AbortSignal): AsyncGenerator<string, Llamada[]> {
+// Si NVIDIA está saturada, reintenta hasta «limite», cada vez con más pausa: las solicitudes rechazadas también cuentan.
+export async function* pedirModelo(mensajes: MensajeModelo[], herramientas: object[], corte: AbortSignal, limite: number): AsyncGenerator<string, Llamada[]> {
   const clave = await leerClave();
   if (!clave) throw new ErrorDelModelo('Falta la clave de NVIDIA. Pégala en Creación, en la parte Conexión.');
 
   let r: Response;
   try {
-    r = await llamar({
+    const pedir = () => llamar({
       messages: mensajes,
       tools: [...herramientas, RESPONDER],
       tool_choice: 'required',
@@ -122,11 +128,17 @@ export async function* pedirModelo(mensajes: MensajeModelo[], herramientas: obje
       max_tokens: 700,
       // Sin razonamiento previo: contesta antes.
       ...(modelo().startsWith('nvidia/nemotron') && { chat_template_kwargs: { enable_thinking: false } }),
-    }, AbortSignal.any([corte, AbortSignal.timeout(45_000)]), clave);
+    }, AbortSignal.any([corte, AbortSignal.timeout(Math.max(1000, limite + 12_000 - Date.now()))]), clave);
+    r = await pedir();
+    for (let pausa = PAUSA; SATURADO.includes(r.status) && Date.now() + pausa < limite; pausa += PAUSA) {
+      await r.body?.cancel();
+      await esperar(pausa, undefined, { signal: corte });
+      r = await pedir();
+    }
   } catch (error) {
     if (corte.aborted) throw error;
     console.error('NVIDIA', error);
-    throw new ErrorDelModelo('No se pudo conectar con NVIDIA. Revisa la conexión y vuelve a probar.');
+    throw new ErrorDelModelo((error as Error).name === 'TimeoutError' ? 'NVIDIA está tardando demasiado. Espera un minuto y vuelve a probar.' : 'No se pudo conectar con NVIDIA. Revisa la conexión y vuelve a probar.');
   }
   if (!r.ok || !r.body) {
     console.error('NVIDIA', r.status, (await r.text()).slice(0, 500));

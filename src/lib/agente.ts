@@ -16,30 +16,33 @@ const herramienta = (name: string, description: string, properties: object, requ
 const texto = (description: string) => ({ type: 'string', description });
 const limpio = (v: unknown, tope: number) => (typeof v === 'string' ? v.trim().slice(0, tope) : '');
 
+const datosDe = (a: Agente) => ({
+  nombre: texto('Nombre de la persona, si lo dijo'),
+  telefono: texto('Teléfono, si lo dijo'),
+  correo: texto('Correo, si lo dijo'),
+  interes: texto('Qué quiere comprar o contratar, en menos de 8 palabras, si lo dijo'),
+  ...(a.preguntas.length && {
+    respuestas: {
+      type: 'array',
+      description: 'Lo que la persona ya contestó a estas preguntas',
+      items: { type: 'object', properties: { pregunta: { type: 'string', enum: a.preguntas.map((p) => p.texto) }, respuesta: texto('Su respuesta') }, required: ['pregunta', 'respuesta'] },
+    },
+  }),
+});
+
 // Solo se ofrecen al modelo las acciones que están permitidas en la pantalla del agente.
 const herramientasDe = (a: Agente) => [
   ...(a.guarda_contactos
-    ? [herramienta('guardar_contacto', 'Guarda los datos que la persona ya dijo de sí misma. No la uses sin su nombre.', {
-        nombre: texto('Nombre de la persona'),
-        telefono: texto('Teléfono, si lo dijo'),
-        correo: texto('Correo, si lo dijo'),
-        interes: texto('Qué quiere comprar o contratar, en menos de 8 palabras, si lo dijo'),
-        ...(a.preguntas.length && {
-          respuestas: {
-            type: 'array',
-            description: 'Lo que la persona ya contestó a estas preguntas',
-            items: { type: 'object', properties: { pregunta: { type: 'string', enum: a.preguntas.map((p) => p.texto) }, respuesta: texto('Su respuesta') }, required: ['pregunta', 'respuesta'] },
-          },
-        }),
-      }, ['nombre'])]
+    ? [herramienta('guardar_contacto', 'Guarda los datos que la persona ya dijo de sí misma. No la uses sin su nombre.', datosDe(a), ['nombre'])]
     : []),
   ...(a.agenda_citas
     ? [
-        herramienta('ver_horarios', 'Consulta qué horas hay libres para una cita. Úsala siempre antes de proponer una hora.', { dia: texto('Día con el formato AAAA-MM-DD') }, ['dia']),
-        herramienta('agendar_cita', 'Reserva una cita cuando la persona ya eligió día y hora', {
+        herramienta('ver_horarios', 'Consulta qué horas hay libres para una cita. Úsala antes de proponer una hora. Si la persona ya dijo el día y la hora, no hace falta: usa agendar_cita.', { dia: texto('Día con el formato AAAA-MM-DD') }, ['dia']),
+        herramienta('agendar_cita', 'Reserva una cita cuando la persona ya eligió día y hora. Comprueba sola si esa hora está libre y guarda los datos que dio.', {
           titulo: texto('Motivo de la cita, en pocas palabras'),
           inicio: texto('Fecha y hora con el formato AAAA-MM-DDTHH:MM, en 24 horas'),
-        }, ['titulo', 'inicio']),
+          ...(a.guarda_contactos && datosDe(a)),
+        }, ['titulo', 'inicio', ...(a.guarda_contactos ? ['nombre', 'telefono'] : [])]),
       ]
     : []),
   ...(a.pasa_a_persona
@@ -253,6 +256,7 @@ export async function* atender(conversacion: number, corte: AbortSignal): AsyncG
   };
   const mensajes: MensajeModelo[] = [await sistema(), ...previos];
   const herramientas = herramientasDe(a);
+  const limite = Date.now() + 40_000; // Vercel corta a los 60 segundos: hay que contestar antes
 
   let respuesta = '';
   let guardada = false;
@@ -271,7 +275,7 @@ export async function* atender(conversacion: number, corte: AbortSignal): AsyncG
   try {
     // En cada vuelta el modelo hace algo o contesta. La última va sin acciones, para que siempre termine contestando.
     for (let vuelta = 0; vuelta < 6; vuelta++) {
-      const flujo = pedirModelo(mensajes, vuelta < 5 ? herramientas : [], corte);
+      const flujo = pedirModelo(mensajes, vuelta < 5 ? herramientas : [], corte, reservada ? Date.now() : limite); // con la cita ya guardada no hace falta esperar: se confirma sin el modelo
       let paso = await flujo.next();
       for (; !paso.done; paso = await flujo.next()) {
         const trozo = paso.value.replace(a.emojis ? /\*/g : /[*\p{Extended_Pictographic}\u{FE0F}\u{200D}]/gu, '');
@@ -301,13 +305,19 @@ export async function* atender(conversacion: number, corte: AbortSignal): AsyncG
 
       mensajes.push({ role: 'assistant', content: '', tool_calls: llamadas });
       for (const llamada of llamadas) {
-        const { resultado, nota, reservada: cita } = await ejecutar(a, conversacion, llamada);
-        reservada = cita || reservada;
-        mensajes.push({ role: 'tool', tool_call_id: llamada.id, content: JSON.stringify(resultado) });
-        if (nota) {
-          await agregarMensaje(conversacion, 'sistema', nota);
-          yield { tipo: 'accion', texto: nota };
+        // La reserva trae también los datos de la persona: se guardan antes, sin gastar otra solicitud a NVIDIA.
+        const guarda = { ...llamada, function: { ...llamada.function, name: 'guardar_contacto' } };
+        let resultado = {};
+        for (const accion of llamada.function.name === 'agendar_cita' && a.guarda_contactos ? [guarda, llamada] : [llamada]) {
+          const hecho = await ejecutar(a, conversacion, accion);
+          resultado = hecho.resultado;
+          reservada = hecho.reservada || reservada;
+          if (hecho.nota) {
+            await agregarMensaje(conversacion, 'sistema', hecho.nota);
+            yield { tipo: 'accion', texto: hecho.nota };
+          }
         }
+        mensajes.push({ role: 'tool', tool_call_id: llamada.id, content: JSON.stringify(resultado) });
       }
       if (respuesta.trim()) break;
       mensajes[0] = await sistema(); // ahora con lo que de verdad quedó guardado
