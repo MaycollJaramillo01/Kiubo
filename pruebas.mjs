@@ -127,7 +127,7 @@ const pruebas = {
     assert.equal(pedido.chat_template_kwargs.enable_thinking, false);
     assert.equal(pedido.messages[1].role, 'user', 'el saludo no debe ir antes del cliente');
   },
-  async 'agente: contesta con su herramienta, por partes, y no antes de saber cómo salió la acción'() {
+  async 'agente: contesta con su herramienta, y no antes de saber cómo salió la acción'() {
     const id = await nueva();
     guion.push({ usa: [['responder', { mensaje: 'Hola «Ana»:\n¿te "sirve"? **Sí** 😀' }]] });
     const e = await hablar(id, 'Hola');
@@ -137,6 +137,32 @@ const pruebas = {
     guion.push({ usa: [['agendar_cita', { titulo: 'X', inicio: `${manana}T03:00` }], ['responder', { mensaje: 'Reservada.' }]] }, { usa: [['responder', { mensaje: 'A esa hora no se atiende.' }]] });
     await hablar(id, 'A las 3 de la mañana');
     assert.equal((await datos.leerMensajes(id)).at(-1).texto, 'A esa hora no se atiende.');
+  },
+  async 'agente: si el dato no está escrito, no llega a decir ni que sí ni que no'() {
+    const id = await nueva();
+    const inventa = { usa: [['responder', { dato: 'ninguna', revision: 'dato no lo contesta', mensaje: 'No, no tenemos parqueadero.' }]] };
+    guion.push(inventa, { usa: [['responder', { dato: 'ninguna', revision: 'dato no lo contesta', mensaje: 'No sé si hay parqueadero.' }]] });
+    const leido = (e) => e.filter((x) => x.tipo === 'texto').map((x) => x.texto).join('');
+    assert.equal(leido(await hablar(id, '¿Tienen parqueadero?')), 'No sé si hay parqueadero.');
+    assert.match(recibido.at(-1).messages[0].content, /AVISO\nLo que acaba de preguntar no está en/);
+    guion.push(inventa, inventa);
+    assert.equal(leido(await hablar(id, '¿Seguro?')), 'Ese dato no lo tengo. El equipo lo puede confirmar.', 'si insiste, se contesta por él');
+    guion.push({ usa: [['ver_horarios', { dia: manana }]] }, { usa: [['responder', { dato: 'ninguna', revision: 'dato no lo contesta', mensaje: 'Sí, hay hora a las 9.' }]] });
+    assert.equal(leido(await hablar(id, '¿Hay hora mañana?')), 'Sí, hay hora a las 9.', 'lo que acaba de consultar no es inventado');
+    guion.push({ usa: [['responder', { pregunta: 'nada', dato: 'ninguna', revision: 'dato no lo contesta', mensaje: 'No, soy tu asistente virtual.' }]] });
+    assert.equal(leido(await hablar(id, '¿Eres una persona?')), 'No, soy tu asistente virtual.', 'preguntar por él no es pedir un dato');
+    guion.push({ usa: [['responder', { pregunta: 'si hay descuento', dato: 'Los descuentos no están permitidos.', revision: 'dato lo contesta', mensaje: 'No puedo dar descuentos.' }]] });
+    assert.equal(leido(await hablar(id, '¿Me haces un descuento?')), 'No puedo dar descuentos.', 'seguir una regla no es inventar');
+    const cambios = await guardarArticulo({ titulo: 'Cambios', contenido: 'No hacemos devoluciones de dinero.', activo: true });
+    guion.push({ usa: [['responder', { dato: 'No hacemos devoluciones de dinero.', revision: 'dato lo contesta', mensaje: 'No, no devolvemos dinero.' }]] });
+    assert.equal(leido(await hablar(id, '¿Devuelven el dinero?')), 'No, no devolvemos dinero.', 'un «no» que sí está escrito se entrega');
+    const falsa = { usa: [['responder', { dato: 'Aceptamos cambios durante treinta días con la etiqueta puesta.', revision: 'dato lo contesta', mensaje: 'Tienes treinta días.' }]] };
+    guion.push(falsa, falsa);
+    assert.match(leido(await hablar(id, '¿Cuántos días tengo?')), /^Ese dato no lo tengo/, 'una cita que no existe no cuenta');
+    const plazo = { usa: [['responder', { pregunta: 'si llega a Pasto', dato: 'No hacemos devoluciones de dinero.', revision: 'no preguntó', mensaje: 'Tarda entre 3 y 5 días hábiles.' }]] };
+    guion.push(plazo, plazo);
+    assert.match(leido(await hablar(id, '¿Cuánto tarda a Pasto?')), /^Ese dato no lo tengo/, 'un plazo que nadie escribió no se entrega');
+    await borrarArticulo(cambios.id);
   },
   async 'agente: no guarda datos que el cliente no escribió'() {
     const id = await nueva();

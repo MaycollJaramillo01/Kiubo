@@ -5,7 +5,7 @@ type Ejemplo = Pick<Agente, 'objetivo' | 'pasos' | 'preguntas' | 'situaciones' |
 const P = (texto: string, necesaria = false) => ({ texto, necesaria });
 const S = (cuando: string, haz: string) => ({ cuando, haz });
 const DESCUENTO = S('pide un descuento', 'Dile que no puedes dar descuentos y sigue ayudándole. Habla de promociones solo si hay alguna en Conocimiento.');
-const CARO = S('dice que está caro', 'No discutas. Explica qué incluye y ofrece una opción más económica solo si está en Conocimiento.');
+const CARO = S('dice que está caro', 'No discutas ni presumas de calidad. Di qué incluye solo si está escrito y ofrece una opción más económica solo si está en Conocimiento.');
 const RECLAMO = S('tiene una queja', 'Pide disculpas una vez, pregunta qué pasó y pasa la conversación al equipo.');
 
 export const EJEMPLOS: { value: string; label: string; datos: Ejemplo }[] = [

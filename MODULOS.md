@@ -33,6 +33,7 @@ La pantalla **Hoy** (`/`) junta lo pendiente: quién espera respuesta, las próx
 ### Cómo se conectan
 
 1. Un cliente escribe. El agente lee su **Creación** y **Conocimiento** y responde.
+   Si algo no está escrito, dice que no tiene ese dato: no contesta ni que sí ni que no.
 2. Si la persona dice su nombre, el agente la guarda en **Contactos**. Las respuestas a tus preguntas quedan en las notas. Si cuenta qué busca, abre una oportunidad en **Embudo**, en «Nuevo».
    Solo guarda datos que el cliente haya escrito.
 3. Si pide una cita, la reserva en **Calendario**, solo en horas libres, dentro de tu horario y cuando ya tiene los datos necesarios. Queda «Por confirmar» hasta que la revises.

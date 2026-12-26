@@ -1,4 +1,5 @@
 // El único archivo que habla con NVIDIA.
+import { palabras } from './conocimiento.ts';
 import { correr, una } from './db.ts';
 import type { Conexion } from './tipos.ts';
 
@@ -57,24 +58,55 @@ export async function problemaConLaClave(clave: string) {
 // Va entregando el texto según llega y, al final, devuelve las acciones que pidió el modelo.
 // Contestar también es una herramienta y el modelo siempre tiene que elegir una:
 // dejado a su aire, a veces decía que guardó algo sin hacerlo.
+// Antes del mensaje copia el dato en que se apoya: así se da cuenta de que no lo tiene, en vez de inventarlo.
 const RESPONDER = {
   type: 'function',
   function: {
     name: 'responder',
     description: 'Contesta a la persona. Úsala cuando no falte ninguna otra acción por hacer con lo que acaba de decir.',
-    parameters: { type: 'object', properties: { mensaje: { type: 'string', description: 'El mensaje, tal como lo va a leer la persona. Cumple CÓMO ESCRIBES y la REGLA PRINCIPAL.' } }, required: ['mensaje'] },
+    parameters: { type: 'object', properties: {
+      pregunta: { type: 'string', description: 'Qué quiere saber exactamente del negocio en su último mensaje, en pocas palabras: «plazo de entrega», «si hay azul». Si no preguntó nada del negocio, o preguntó por ti, escribe «nada».' },
+      dato: { type: 'string', description: 'La frase de tus instrucciones que contesta justo eso, copiada entera. Vale si habla en general: «enviamos a todo el país» contesta si llega a una ciudad, y «los jueves cerramos» contesta si abren el jueves. No vale si solo es del mismo tema: un precio no contesta por el plazo, el color ni el material. Si ninguna lo contesta, escribe «ninguna».' },
+      revision: { type: 'string', enum: ['dato lo contesta', 'dato no lo contesta', 'no preguntó'], description: '¿Se puede leer en dato lo que quiere saber, sin suponer nada? Si pregunta por un color y dato no nombra ese color, es «dato no lo contesta».' },
+      mensaje: { type: 'string', description: 'El mensaje, tal como lo va a leer la persona. Cumple CÓMO ESCRIBES y la REGLA PRINCIPAL. Si dato no lo contesta, di con naturalidad que ese dato no lo tienes, y no supongas la respuesta.' },
+    }, required: ['pregunta', 'dato', 'revision', 'mensaje'] },
   },
 };
-// Lo que ya se puede leer de {"mensaje": "Hola, ¿qué…  mientras sigue llegando.
-function parcial(json: string) {
-  const m = /^\s*\{\s*"[^"]*"\s*:\s*"((?:[^"\\]|\\.)*)/s.exec(json);
+// Saca un campo aunque la respuesta llegue cortada y no sea JSON completo.
+function parte(json: string, campo: 'pregunta' | 'dato' | 'revision' | 'mensaje') {
+  const m = new RegExp(`"${campo}"\\s*:\\s*"((?:[^"\\\\]|\\\\.)*)`, 's').exec(json);
   try {
     return m ? (JSON.parse(`"${m[1].replace(/\n/g, '\\n')}"`) as string) : '';
   } catch {
-    return ''; // cortado a mitad de un \u00e1: se completa con el siguiente trozo
+    return '';
   }
 }
+// Cuando le falta el dato, el mensaje debe reconocerlo, preguntar algo o hablar del equipo.
+const ADMITE = /\bno (\p{L}{2,3} )?(tengo|sé|est[áa]|aparece|puedo)|equipo|\?\s*$/iu;
+const AFIRMA = /^\s*(sí|no|yes)[,.]|\bsí (viene|hay|ten|hac|ofrec|acept)|\bescrit[oa]\b/i;
+// Lo que más inventa este modelo: «3 a 5 días hábiles», «15 días para cambios».
+const PLAZO = /(\d+) (dia|semana|mes|ano)/g;
 
+// ¿Va a contestar algo que no sale de lo que leyó?
+// ponytail: compara palabras sueltas, porque al copiar suele cambiar alguna. Si se le escapan más, pedir a otro modelo que lo revise.
+function inventa(json: string, mensajes: MensajeModelo[]) {
+  const mensaje = parte(json, 'mensaje');
+  const visto: string[] = palabras(mensajes.filter((m) => m.role !== 'assistant').map((m) => m.content).join(' '));
+  const todo = visto.join(' ');
+  if ([...palabras(mensaje).join(' ').matchAll(PLAZO)].some(([plazo]) => !todo.includes(` ${plazo}`))) return true;
+  if (mensajes.at(-1)?.role === 'tool') return false; // viene de consultar algo, como las horas libres
+  if (/^nada\b|\b(soy|eres)\b/i.test(parte(json, 'pregunta'))) return false; // no preguntó, o preguntó por el propio agente
+  if (/\bno (puedo|podemos) (dar|hacer|ofrecer)/i.test(mensaje)) return false; // negarse a un descuento es cumplir tus reglas, no inventar
+  const revision = parte(json, 'revision');
+  if (revision === 'dato no lo contesta') return AFIRMA.test(mensaje) || !ADMITE.test(mensaje);
+  if (revision !== 'dato lo contesta') return false;
+  // Dice que lo tiene: la frase que copió debe existir, y no ser una indicación tuya que manda a buscar el dato.
+  const dato = parte(json, 'dato');
+  const suyas = palabras(dato).filter((p) => p.length > 3);
+  return /que est[áé]n? en conocimiento/i.test(dato) || suyas.filter((p) => visto.includes(p)).length < suyas.length * 0.8;
+}
+
+// Un mensaje inventado no se entrega: vuelve como acción «responder» y decide quien llama.
 export async function* pedirModelo(mensajes: MensajeModelo[], herramientas: object[], corte: AbortSignal): AsyncGenerator<string, Llamada[]> {
   const clave = await leerClave();
   if (!clave) throw new ErrorDelModelo('Falta la clave de NVIDIA. Pégala en Creación, en la parte Conexión.');
@@ -103,7 +135,6 @@ export async function* pedirModelo(mensajes: MensajeModelo[], herramientas: obje
 
   const llamadas: Llamada[] = [];
   let resto = '';
-  let leido = 0;
   for await (const parte of r.body.pipeThrough(new TextDecoderStream())) {
     const lineas = (resto + parte).split('\n');
     resto = lineas.pop()!;
@@ -119,13 +150,14 @@ export async function* pedirModelo(mensajes: MensajeModelo[], herramientas: obje
         if (t.function?.name) ll.function.name = t.function.name;
         ll.function.arguments += t.function?.arguments ?? '';
       }
-      // Si antes pidió otra acción, su mensaje no vale: todavía no sabe cómo salió.
-      const mensaje = llamadas[0]?.function.name === 'responder' ? parcial(llamadas[0].function.arguments) : '';
-      if (mensaje.length > leido) {
-        yield mensaje.slice(leido);
-        leido = mensaje.length;
-      }
     }
+  }
+  // Si antes pidió otra acción, su mensaje no vale: todavía no sabe cómo salió.
+  if (llamadas[0]?.function.name === 'responder') {
+    const json = llamadas[0].function.arguments;
+    if (inventa(json, mensajes)) return llamadas.filter(Boolean);
+    const mensaje = parte(json, 'mensaje');
+    if (mensaje) yield mensaje;
   }
   return llamadas.filter((l) => l && l.function.name !== 'responder');
 }

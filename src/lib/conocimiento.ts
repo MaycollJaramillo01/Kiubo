@@ -8,6 +8,8 @@ const aArticulo = (f: Fila): Articulo => ({ ...f, activo: !!f.activo });
 
 export const listarArticulos = async () => (await todas<Fila>('SELECT * FROM articulos')).map(aArticulo).sort((a, b) => a.titulo.localeCompare(b.titulo, 'es'));
 
+export const palabras = (t: string) => t.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? [];
+
 // Corta por párrafos en trozos de unos 800 caracteres.
 export function trocear(texto: string, tope = 800) {
   const trozos: string[] = [];

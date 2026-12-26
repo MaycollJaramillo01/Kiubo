@@ -3,7 +3,7 @@ import {
   agregarMensaje, cambiarModo, citaQueChoca, guardarCita, guardarContacto, guardarOportunidad,
   leerAgente, leerContacto, leerConversacion, leerMensajes, listarCitas, listarOportunidades, vincularContacto,
 } from './datos.ts';
-import { buscarConocimiento } from './conocimiento.ts';
+import { buscarConocimiento, palabras } from './conocimiento.ts';
 import { ahora, dia, fechaLarga, hora, normalizar, sumarDias } from './fechas.ts';
 import { abierto, buscarHoras, horarioEnTexto, primeraReserva } from './horario.ts';
 import { ErrorDelModelo, pedirModelo, type Llamada, type MensajeModelo } from './nvidia.ts';
@@ -47,7 +47,6 @@ const herramientasDe = (a: Agente) => [
     : []),
 ];
 
-const palabras = (t: string) => t.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? [];
 // ¿El cliente escribió algo de esto? Se fija en las palabras que dicen algo, no en «de» o «no».
 const loDijo = (dicho: string[], t: string) => {
   const suyas = palabras(t);
@@ -95,7 +94,7 @@ export async function instrucciones(a: Agente, consulta: string, contacto?: Cont
     a.pide_correo !== 'no' && `- Correo (${a.pide_correo})`,
     ...a.preguntas.map((p) => `- ${p.texto} (${p.necesaria ? 'necesario' : 'opcional'})`),
   ].filter(Boolean);
-  const proximos = Array.from({ length: 8 }, (_, n) => sumarDias(fecha, n)).map((d) => `${fechaLarga(d)} = ${d}`);
+  const proximos = Array.from({ length: 8 }, (_, n) => sumarDias(fecha, n)).map((d, n) => `${['hoy, ', 'mañana, '][n] ?? ''}${fechaLarga(d)} = ${d}`);
 
   return (
     seccion('IDENTIDAD', `Eres ${a.nombre}, el asistente virtual ${a.negocio ? `de este negocio: ${a.negocio}` : 'de un negocio'}.
@@ -128,9 +127,10 @@ Imita el estilo de estos ejemplos.`) +
 ${articulos.length ? articulos.map((t) => `## ${t.titulo}\n${t.texto}`).join('\n\n') : '(Todavía no hay nada escrito. No describas lo que vende el negocio ni cómo es: pregunta qué busca la persona.)'}
 
 REGLA PRINCIPAL
-Del negocio solo sabes lo que dicen IDENTIDAD y CONOCIMIENTO. Todo lo demás no lo sabes.
-No menciones productos, tipos, tallas, colores, precios, promociones, existencias, horarios ni direcciones que no estén escritos ahí. Nunca digas que algo está disponible o en stock si no está escrito.
-Si te preguntan algo que no está, di que ese dato no lo tienes${a.pasa_a_persona ? ' y ofrece que el equipo se lo confirme' : ''}.
+Del negocio solo sabes lo que dicen IDENTIDAD, CITAS y CONOCIMIENTO. Lo demás no lo sabes: ni que sí, ni que no.
+No menciones productos, tipos, tallas, colores, precios, plazos, promociones, existencias, horarios ni direcciones que no estén escritos ahí. Nunca digas que algo está disponible o en stock si no está escrito.
+Que algo no esté escrito no significa que el negocio no lo tenga. «No tenemos», «no hacemos» y «solo hacemos» también son datos: dilos solo si están escritos.
+Si te preguntan algo que no está, di que ese dato no lo tienes${a.pasa_a_persona ? ' y ofrece que el equipo se lo confirme' : ''}. No añadas suposiciones.
 
 LO QUE HAY GUARDADO DE VERDAD
 Datos de la persona: ${contacto ? 'guardados' : 'ninguno'}. Citas: ${citas.map((c) => `${fechaLarga(c.inicio)} a las ${hora(c.inicio)} (${c.estado === 'pendiente' ? 'pendiente de que el equipo la confirme' : 'confirmada'})`).join('; ') || 'ninguna'}.
@@ -227,7 +227,7 @@ export async function ejecutar(a: Agente, conversacion: number, { function: f }:
   if (f.name === 'pasar_a_persona' && a.pasa_a_persona) {
     const motivo = limpio(d.motivo, 200) || 'El cliente pidió hablar con una persona';
     await cambiarModo(conversacion, 'persona', motivo);
-    const siguiente = `Despídete diciendo esto con tus palabras: ${a.mensaje_pasa || 'una persona del equipo continuará por aquí.'}${abierto(a) ? '' : ` Avisa también de que ahora el equipo no está: atiende ${horarioEnTexto(a)}.`}`;
+    const siguiente = `Despídete diciendo esto con tus palabras: ${a.mensaje_pasa || 'una persona del equipo continuará por aquí.'}${abierto(a) ? '' : ` Ahora el equipo no está. Atiende ${horarioEnTexto(a)}`}`;
     return { resultado: { hecho: true, siguiente }, nota: `El agente te pasó la conversación: ${motivo}` };
   }
   return { resultado: { error: 'Esa acción no existe o no está permitida' } };
@@ -240,9 +240,10 @@ export async function* atender(conversacion: number, corte: AbortSignal): AsyncG
   }
   const [a, previos] = await Promise.all([leerAgente(), historial(conversacion)]);
   const consulta = previos.filter((m) => m.role === 'user').slice(-2).map((m) => m.content).join(' ');
+  let aviso = '';
   const sistema = async (): Promise<MensajeModelo> => {
     const contacto = (await leerConversacion(conversacion))?.contacto_id;
-    return { role: 'system', content: await instrucciones(a, consulta, contacto ? await leerContacto(contacto) : undefined) };
+    return { role: 'system', content: (await instrucciones(a, consulta, contacto ? await leerContacto(contacto) : undefined)) + aviso };
   };
   const mensajes: MensajeModelo[] = [await sistema(), ...previos];
   const herramientas = herramientasDe(a);
@@ -268,6 +269,18 @@ export async function* atender(conversacion: number, corte: AbortSignal): AsyncG
       }
       const llamadas = paso.value;
       if (!llamadas.length) break;
+
+      // Iba a contestar algo que no está escrito. Se le avisa una vez y, si insiste, se contesta por él.
+      if (llamadas[0].function.name === 'responder') {
+        if (aviso || vuelta === 5) {
+          respuesta = `Ese dato no lo tengo.${a.pasa_a_persona ? ' El equipo lo puede confirmar.' : ''}`;
+          yield { tipo: 'texto', texto: respuesta };
+          break;
+        }
+        aviso = '\n\nAVISO\nLo que acaba de preguntar no está en tus instrucciones. Di con naturalidad que ese dato no lo tienes, y no supongas la respuesta.';
+        mensajes[0] = await sistema();
+        continue;
+      }
 
       mensajes.push({ role: 'assistant', content: '', tool_calls: llamadas });
       for (const llamada of llamadas) {
