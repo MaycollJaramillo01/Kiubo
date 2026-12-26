@@ -5,7 +5,7 @@ import {
 } from './datos.ts';
 import { buscarConocimiento, palabras } from './conocimiento.ts';
 import { ahora, dia, fechaLarga, hora, normalizar, sumarDias } from './fechas.ts';
-import { abierto, buscarHoras, horarioEnTexto, primeraReserva } from './horario.ts';
+import { abierto, buscarHoras, horarioEnTexto, primeraReserva, sinElegir } from './horario.ts';
 import { ErrorDelModelo, pedirModelo, type Llamada, type MensajeModelo } from './nvidia.ts';
 import { LARGOS, MOMENTOS, OBJETIVOS, TONOS, TRATOS, type Agente, type Contacto, type Evento } from './tipos.ts';
 
@@ -118,6 +118,7 @@ ${sabido ? `Ya lo tienes, no lo vuelvas a pedir: ${sabido.join('; ')}.` : ''}`.t
       ? `Se atiende ${horarioEnTexto(a)}. Cada cita dura ${a.minutos} minutos.
 Fechas: ${proximos.join('; ')}.
 Antes de proponer una hora usa ver_horarios y ofrece dos o tres de las que devuelva. Di las horas en formato de 12 horas.
+Si lo que pide no se puede, propón otro día u hora y espera a que diga que sí. No reserves nada que no haya elegido.
 Cuando elija, usa agendar_cita. La cita queda pendiente hasta que el equipo la confirme: díselo así.`
       : 'No puedes reservar citas.') +
     seccion('CUÁNDO PASAS LA CONVERSACIÓN A UNA PERSONA', a.pasa_a_persona ? `Cuando el cliente:\n${vinetas(a.cuando_pasa)}\nEn esos casos usa pasar_a_persona.` : 'No puedes pasar la conversación. Si no puedes ayudar, dilo.') +
@@ -212,6 +213,10 @@ export async function ejecutar(a: Agente, conversacion: number, { function: f }:
     if (choque) return { resultado: { error: 'Ese horario está ocupado. Ofrece otro sin dar detalles de la otra cita.', ...(await buscarHoras(a, inicio)) } };
     if (!abierto(a, inicio, a.minutos)) return { resultado: { error: `A esa hora no se atiende. Horario: ${horarioEnTexto(a)}.`, ...(await buscarHoras(a, inicio)) } };
     if (inicio < primeraReserva(a)) return { resultado: { error: `Hay que reservar con ${a.anticipacion} horas de anticipación.`, ...(await buscarHoras(a, inicio)) } };
+    // El modelo a veces reserva la siguiente hora libre sin preguntar: solo vale el día y la hora que el cliente dijo o aceptó.
+    const falta = sinElegir(await leerMensajes(conversacion), inicio);
+    if (falta === 'día') return { resultado: { error: `No se reservó: el cliente no ha elegido ese día. Usa responder para preguntarle si le sirve el ${fechaLarga(inicio)} a las ${hora(inicio)} y espera su respuesta.` } };
+    if (falta) return { resultado: { error: 'No se reservó: el cliente no ha elegido esa hora. Usa responder para decirle la fecha y dos o tres horas libres, y pregúntale cuál quiere.', ...(await buscarHoras(a, inicio)) } };
     const pendientes = a.guarda_contactos ? faltan(a, v.contacto_id ? await leerContacto(v.contacto_id) : undefined) : [];
     if (pendientes.length) return { resultado: { error: `No se reservó todavía. Falta guardar: ${pendientes.join(', ')}. Si ya lo dijo, usa guardar_contacto y vuelve a reservar. Si no, usa responder para preguntárselo.` } };
     await guardarCita({

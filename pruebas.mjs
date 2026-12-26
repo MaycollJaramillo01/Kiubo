@@ -37,7 +37,7 @@ const { atender, historial, instrucciones } = await import('./src/lib/agente.ts'
 const { borrarArticulo, buscarConocimiento, guardarArticulo, trocear } = await import('./src/lib/conocimiento.ts');
 const { ahora, lunesDe, normalizar, sumarDias } = await import('./src/lib/fechas.ts');
 const { entrar, estrenar, hayClaveDeAcceso, sesionValida, salir } = await import('./src/lib/sesion.ts');
-const { abierto, buscarHoras, horarioEnTexto, horasLibres } = await import('./src/lib/horario.ts');
+const { abierto, buscarHoras, horarioEnTexto, horasLibres, sinElegir } = await import('./src/lib/horario.ts');
 const { conexion, guardarClave, problemaConLaClave } = await import('./src/lib/nvidia.ts');
 const DE_FABRICA = await datos.leerAgente();
 // Para que las pruebas no dependan del día en que se ejecutan.
@@ -105,6 +105,31 @@ const pruebas = {
     assert.deepEqual([h.fecha, h.libres], ['2031-01-07', ['08:00', '08:45']]);
     assert.ok(!abierto(reglas, '2031-01-05T09:00:00') && !abierto(reglas, '2031-01-07T10:01:00') && abierto(reglas, '2031-01-07T10:00:00'));
     assert.deepEqual(horasLibres({ ...reglas, anticipacion: 1e6 }, '2031-01-07', []), [], 'respeta la anticipación');
+  },
+  'horario: solo vale el día y la hora que el cliente dijo o aceptó'() {
+    const creado = '2026-12-25T18:00:00'; // viernes
+    const falta = (inicio, ...textos) => sinElegir(textos.map((t) => ({ creado, autor: t.startsWith('>') ? 'agente' : 'cliente', texto: t.replace('>', '') })), `${inicio}:00`);
+    for (const [inicio, ...textos] of [
+      ['2026-12-29T10:00', 'el martes a las 10'],
+      ['2026-12-29T15:30', 'el 29 a las 3 y media'],
+      ['2026-12-26T10:00', 'mañana a las diez de la mañana, soy Raúl, 300 12 34 56'],
+      ['2026-12-27T12:00', 'pasado mañana al mediodía'],
+      ['2026-12-25T19:00', '¿tienen hoy? 7pm'],
+      ['2026-12-29T10:00', 'el lunes a las 10', '>El lunes 28 no atendemos. ¿Te sirve el martes 29 de diciembre a las 10:00 a. m.?', 'sí'],
+      ['2026-12-26T09:00', 'mañana', '>Mañana sábado 26 hay 9:00 a. m., 11:00 a. m. y 12:00 p. m.', 'la primera', '>¿Me das tu nombre? ¿Te ayudo en algo más hoy?', 'Ana'],
+      ['2026-12-29T10:00', 'Monday at 10', '>Does Tuesday, December 29 at 10:00 AM work for you?', 'yes'],
+    ]) assert.equal(falta(inicio, ...textos), null, textos.join(' / '));
+    for (const [que, inicio, ...textos] of [
+      ['día', '2026-12-29T10:00', 'el lunes a las 10'],
+      ['día', '2026-12-29T10:00', '¿cuándo abren?', '>De martes a viernes de 9:00 a. m. a 7:00 p. m.', 'el lunes a las 10'],
+      ['día', '2026-12-29T10:00', 'el martes a las 10', 'mejor el lunes'],
+      ['día', '2027-01-05T10:00', 'el martes a las 10'],
+      ['día', '2026-12-26T10:00', 'el lunes por la mañana, a las 10'],
+      ['hora', '2026-12-26T09:00', 'mañana por la mañana'],
+      ['hora', '2026-12-26T13:00', 'quiero una por la tarde, mañana'],
+      ['hora', '2026-12-26T09:00', '¿qué horario tienen?', '>De martes a viernes de 9:00 a. m. a 7:00 p. m.', 'mañana entonces'],
+      ['hora', '2026-12-26T08:00', 'mañana a las 8 de la noche'],
+    ]) assert.equal(falta(inicio, ...textos), que, textos.join(' / '));
   },
   async 'agente: lo que se elige en pantalla llega a sus instrucciones'() {
     const a = {
@@ -204,14 +229,22 @@ const pruebas = {
     await datos.guardarAgente({ ...a, minutos: 60, preguntas: [{ texto: '¿Es tu primera vez?', necesaria: true }] });
     const id = await nueva();
     const pasado = sumarDias(manana, 1);
+    let dice = 'Quiero una cita por la mañana. Soy Eva, 300 111. Sí, no';
     const pedir = async (...usa) => {
       guion.push({ usa }, { texto: ['Ok.'] });
-      await hablar(id, 'Quiero una cita. Soy Eva, 300 111. Sí, no');
+      await hablar(id, dice);
       return recibido.at(-1).messages.filter((m) => m.role === 'tool').map((m) => JSON.parse(m.content));
     };
     const [cerrado] = await pedir(['agendar_cita', { titulo: 'X', inicio: `${pasado}T03:00` }]);
     assert.match(cerrado.error, /no se atiende/);
     assert.ok(cerrado.libres.length, 'ofrece otras horas');
+    const [sinDia] = await pedir(['agendar_cita', { titulo: 'X', inicio: `${pasado}T10:00` }]);
+    assert.match(sinDia.error, /no ha elegido ese día.*a las 10:00 a\. m\./);
+    dice = 'Pasado mañana. Soy Eva, 300 111. Sí, no';
+    const [sinHora] = await pedir(['agendar_cita', { titulo: 'X', inicio: `${pasado}T10:00` }]);
+    assert.match(sinHora.error, /no ha elegido esa hora/);
+    assert.ok(sinHora.libres.length);
+    dice = 'Pasado mañana a las 10. Soy Eva, 300 111. Sí, no';
     const [sinDatos] = await pedir(['agendar_cita', { titulo: 'X', inicio: `${pasado}T10:00` }]);
     assert.match(sinDatos.error, /nombre, teléfono, ¿Es tu primera vez\?/);
     const [guardado, reservada] = await pedir(

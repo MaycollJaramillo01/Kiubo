@@ -36,7 +36,7 @@ La pantalla **Hoy** (`/`) junta lo pendiente: quién espera respuesta, las próx
    Si algo no está escrito, dice que no tiene ese dato: no contesta ni que sí ni que no.
 2. Si la persona dice su nombre, el agente la guarda en **Contactos**. Las respuestas a tus preguntas quedan en las notas. Si cuenta qué busca, abre una oportunidad en **Embudo**, en «Nuevo».
    Solo guarda datos que el cliente haya escrito.
-3. Si pide una cita, la reserva en **Calendario**, solo en horas libres, dentro de tu horario y cuando ya tiene los datos necesarios. Queda «Por confirmar» hasta que la revises.
+3. Si pide una cita, la reserva en **Calendario**, solo en horas libres, dentro de tu horario y cuando ya tiene los datos necesarios. Queda «Por confirmar» hasta que la revises. Si el día o la hora no se puede, propone otro y espera el sí: no reserva nada que el cliente no haya elegido.
 4. Si no sabe responder o le piden una persona, te pasa la conversación y se pone en pausa. La ves en **Hoy** y en **Conversaciones**.
 
 El agente solo hace los pasos 2, 3 y 4 si los tienes encendidos en Creación.
