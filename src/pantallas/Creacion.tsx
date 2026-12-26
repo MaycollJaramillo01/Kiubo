@@ -3,11 +3,13 @@ import { actions } from 'astro:actions';
 import { AlertDialog } from '@astryxdesign/core/AlertDialog';
 import { Banner } from '@astryxdesign/core/Banner';
 import { Button } from '@astryxdesign/core/Button';
+import { Card } from '@astryxdesign/core/Card';
 import { Grid } from '@astryxdesign/core/Grid';
 import { Heading } from '@astryxdesign/core/Heading';
 import { useMediaQuery } from '@astryxdesign/core/hooks';
 import { HStack, LayoutPanel, VStack } from '@astryxdesign/core/Layout';
 import { Link } from '@astryxdesign/core/Link';
+import { NumberInput } from '@astryxdesign/core/NumberInput';
 import { RadioList, RadioListItem } from '@astryxdesign/core/RadioList';
 import { SegmentedControl, SegmentedControlItem } from '@astryxdesign/core/SegmentedControl';
 import { Selector } from '@astryxdesign/core/Selector';
@@ -24,7 +26,8 @@ import { Filas } from '../componentes/Filas.tsx';
 import { Marco, Pantalla } from '../componentes/Marco.tsx';
 import { EJEMPLOS } from '../lib/ejemplos.ts';
 import { hora } from '../lib/fechas.ts';
-import { LARGOS, MOMENTOS, OBJETIVOS, PIDE, TONOS, TRATOS, type Agente, type Conexion, type Franja, type Marco as DatosMarco } from '../lib/tipos.ts';
+import { avisoDeDatos, faltaEnElAviso } from '../lib/permiso.ts';
+import { LARGOS, MODELOS, MOMENTOS, OBJETIVOS, PIDE, TONOS, TRATOS, type Agente, type Conexion, type Franja, type Marco as DatosMarco, type Proveedor } from '../lib/tipos.ts';
 
 const PARTES = [
   { value: 'identidad', label: 'Quién es' },
@@ -32,6 +35,7 @@ const PARTES = [
   { value: 'datos', label: 'Datos que pide' },
   { value: 'situaciones', label: 'Situaciones' },
   { value: 'equipo', label: 'Citas y equipo' },
+  { value: 'permiso', label: 'Permiso y límites' },
   { value: 'conexion', label: 'Conexión' },
 ] as const;
 type Parte = (typeof PARTES)[number]['value'];
@@ -40,6 +44,7 @@ const PARTE_DE: Partial<Record<keyof Agente, Parte>> = {
   saludo: 'conversacion', pasos: 'conversacion', ejemplos: 'conversacion', preguntas: 'datos',
   situaciones: 'situaciones', comportamiento: 'situaciones', limites: 'situaciones',
   horario: 'equipo', cuando_pasa: 'equipo', mensaje_pasa: 'equipo',
+  responsable: 'permiso', direccion: 'permiso', correo_datos: 'permiso', telefono_datos: 'permiso', tope_persona: 'permiso', tope_dia: 'permiso',
 };
 
 const DIAS = [[1, 'Lunes'], [2, 'Martes'], [3, 'Miércoles'], [4, 'Jueves'], [5, 'Viernes'], [6, 'Sábado'], [0, 'Domingo']] as const;
@@ -236,10 +241,52 @@ function Contenido({ marco, inicial, conexion, parte: pedida, sabe }: Props) {
         </VStack>
       </VStack>
     ),
-    conexion: () => <ConexionNvidia inicial={conexion} />,
+    permiso: () => (
+      <VStack gap={8}>
+        <VStack gap={4}>
+          <VStack gap={0.5}>
+            <Heading level={2}>Permiso para guardar datos</Heading>
+            <Text color="secondary">En Colombia hay que avisar y tener permiso antes de guardar los datos de una persona.</Text>
+          </VStack>
+          <Switch label="Pedir permiso al empezar el chat" description="La persona lee el aviso y lo acepta antes de escribir. Queda guardado lo que aceptó y cuándo." labelPosition="start" labelSpacing="spread" width="100%" value={a.pide_permiso} onChange={poner('pide_permiso')} />
+          {a.pide_permiso ? (
+            <>
+              {faltaEnElAviso(a).length ? <Banner status="warning" title="Al aviso le faltan datos" description={`Escribe ${new Intl.ListFormat('es').format(faltaEnElAviso(a))}. Es lo que pide la ley.`} /> : null}
+              <Grid columns={{ minWidth: 220, max: 2 }} gap={4}>
+                <TextInput label="Quién responde por los datos" description="Tu nombre completo o el de tu empresa." width="100%" value={a.responsable} onChange={poner('responsable')} status={estado('responsable', a.responsable)} />
+                <TextInput label="Dirección" description="Con la ciudad." width="100%" value={a.direccion} onChange={poner('direccion')} status={estado('direccion', a.direccion)} />
+                <TextInput label="Correo" description="Para pedidos sobre sus datos." type="email" width="100%" value={a.correo_datos} onChange={poner('correo_datos')} status={estado('correo_datos', a.correo_datos)} />
+                <TextInput label="Teléfono" description="Para lo mismo." type="tel" width="100%" value={a.telefono_datos} onChange={poner('telefono_datos')} status={estado('telefono_datos', a.telefono_datos)} />
+              </Grid>
+              <Card padding={4}>
+                <VStack gap={2}>
+                  <Text weight="semibold">Así lo lee el cliente</Text>
+                  <Text>{avisoDeDatos(a)}</Text>
+                  <Link href="/privacidad" target="_blank">Ver la política completa</Link>
+                </VStack>
+              </Card>
+              <Text type="supporting" color="secondary">Es un texto base. Pide a un abogado que lo revise antes de atender a clientes reales.</Text>
+            </>
+          ) : null}
+        </VStack>
+        <VStack gap={4}>
+          <VStack gap={0.5}>
+            <Heading level={2}>Límites de uso</Heading>
+            <Text color="secondary">Evitan que alguien te haga gastar de más. Al llegar, el agente se detiene y la conversación pasa a ti.</Text>
+          </VStack>
+          <Grid columns={{ minWidth: 220, max: 2 }} gap={4}>
+            <NumberInput label="Respuestas por persona al día" isIntegerOnly min={1} max={1000} width="100%" value={a.tope_persona} onChange={poner('tope_persona')} status={estado('tope_persona', a.tope_persona)} />
+            <NumberInput label="Respuestas en total al día" isIntegerOnly min={1} max={100000} width="100%" value={a.tope_dia} onChange={poner('tope_dia')} status={estado('tope_dia', a.tope_dia)} />
+          </Grid>
+          <Text type="supporting" color="secondary">Con un modelo de pago, {a.tope_dia.toLocaleString('es-CO')} respuestas cuestan cerca de {(a.tope_dia / 1000).toLocaleString('es-CO', { maximumFractionDigits: 1, minimumFractionDigits: a.tope_dia % 1000 ? 1 : 0 })} dólares. Pon también un tope de gasto en la página del proveedor.</Text>
+        </VStack>
+      </VStack>
+    ),
+    conexion: () => <ConexionModelo inicial={conexion} />,
   };
 
-  const chat = <ChatPrueba key={guardado.saludo} saludo={guardado.activo ? guardado.saludo : ''} hoy={marco.hoy} />;
+  const aviso = guardado.pide_permiso ? avisoDeDatos(guardado) : '';
+  const chat = <ChatPrueba key={guardado.saludo + aviso} saludo={guardado.activo ? guardado.saludo : ''} aviso={aviso} hoy={marco.hoy} />;
   const probando = estrecho && vista === 'probar';
 
   return (
@@ -284,43 +331,55 @@ function Contenido({ marco, inicial, conexion, parte: pedida, sabe }: Props) {
   );
 }
 
-function ConexionNvidia({ inicial }: { inicial: Conexion }) {
+function ConexionModelo({ inicial }: { inicial: Conexion }) {
   const [c, setC] = useState(inicial);
+  const [visto, setVisto] = useState<Proveedor>(inicial.enUso);
   const [clave, setClave] = useState('');
-  const [editar, setEditar] = useState(!inicial.origen);
+  const [editar, setEditar] = useState(false);
   const { enviar, estado, enviando } = useEnvio();
+  const m = MODELOS.find((x) => x.value === visto)!;
+  const suya = c.claves[visto];
+  const usado = c.enUso === visto;
   return (
     <VStack gap={5}>
       <VStack gap={0.5}>
-        <Heading level={2}>NVIDIA</Heading>
-        <Text color="secondary">Es el servicio que redacta las respuestas. Sin esta clave, el agente no puede contestar.</Text>
+        <Heading level={2}>Modelo de IA</Heading>
+        <Text color="secondary">Es lo que redacta las respuestas. Sin su clave, el agente no puede contestar.</Text>
       </VStack>
+      <RadioList label="Cuál quieres usar" value={visto} onChange={(v: string) => { setVisto(v as Proveedor); setClave(''); setEditar(false); }}>
+        {MODELOS.map((x) => <RadioListItem key={x.value} value={x.value} label={x.label} description={x.detalle} />)}
+      </RadioList>
       <HStack gap={2} vAlign="center">
-        <StatusDot variant={c.origen ? 'success' : 'warning'} label={c.origen ? 'Con clave' : 'Falta la clave'} />
-        <Text>{c.origen ? `Tu clave termina en ${c.fin}.` : 'Falta la clave.'}{c.origen === 'archivo' ? ' Está guardada en el servidor; si pegas otra aquí, se usa la nueva.' : ''}</Text>
+        <StatusDot variant={suya.origen ? 'success' : 'warning'} label={suya.origen ? 'Con clave' : 'Falta la clave'} />
+        <Text>{!suya.origen ? 'Falta la clave.' : `${usado ? 'Es el que contesta ahora.' : 'No está en uso.'} Tu clave termina en ${suya.fin}.`}{suya.origen === 'archivo' ? ' Está guardada en el servidor; si pegas otra aquí, se usa la nueva.' : ''}</Text>
       </HStack>
-      {editar ? (
+      {editar || !suya.origen ? (
         <form noValidate onSubmit={async (e) => {
           e.preventDefault();
           if (enviando) return;
-          const r = await enviar(actions.conexion.guardar, { clave }, 'Clave comprobada. El agente ya puede responder.');
+          const r = await enviar(actions.conexion.guardar, { proveedor: visto, clave }, 'Clave comprobada. El agente ya contesta con este modelo.');
           if (r.bien) { setC(r.dato); setClave(''); setEditar(false); }
         }}>
           <VStack gap={4}>
             <ol className="pasos">
-              <li><Text>Entra en <Link href="https://build.nvidia.com" isExternalLink>build.nvidia.com</Link> y crea una cuenta.</Text></li>
+              <li><Text>Entra en <Link href={m.web} isExternalLink>{m.sitio}</Link> y crea una cuenta.</Text></li>
+              {m.pago ? <li><Text>Ponle saldo y un tope de gasto al mes en la parte de pagos («Billing»).</Text></li> : null}
               <li><Text>Crea una clave («API key») y cópiala completa.</Text></li>
               <li><Text>Pégala aquí. Se comprueba antes de guardarla.</Text></li>
             </ol>
-            <TextInput type="password" autoComplete="off" label="Clave de NVIDIA" description="Se guarda en tu servidor y no se vuelve a mostrar completa." placeholder="nvapi-…" width="100%" value={clave} onChange={setClave} status={estado('clave', clave)} />
+            <TextInput type="password" autoComplete="off" label={`Clave de ${m.de}`} description="Se guarda en tu servidor y no se vuelve a mostrar completa." placeholder={m.pista} width="100%" value={clave} onChange={setClave} status={estado('clave', clave)} />
             <HStack gap={2}>
-              <Button label="Comprobar y guardar" variant="primary" type="submit" isLoading={enviando} />
-              {c.origen ? <Button label="Cancelar" onClick={() => { setEditar(false); setClave(''); }} /> : null}
+              <Button label="Comprobar y usar" variant="primary" type="submit" isLoading={enviando} />
+              {suya.origen ? <Button label="Cancelar" onClick={() => { setEditar(false); setClave(''); }} /> : null}
             </HStack>
           </VStack>
         </form>
-      ) : <HStack><Button label="Cambiar la clave" onClick={() => setEditar(true)} /></HStack>}
-      <Text type="supporting" color="secondary">Modelo: {c.modelo}</Text>
+      ) : (
+        <HStack gap={2}>
+          {usado ? null : <Button label="Usar este modelo" variant="primary" isLoading={enviando} onClick={async () => { const r = await enviar(actions.conexion.elegir, { proveedor: visto }, `Ahora contesta ${m.label}.`); if (r.bien) setC(r.dato); }} />}
+          <Button label="Cambiar la clave" onClick={() => setEditar(true)} />
+        </HStack>
+      )}
     </VStack>
   );
 }

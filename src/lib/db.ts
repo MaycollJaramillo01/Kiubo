@@ -35,6 +35,7 @@ const ESQUEMA = `
     creado TEXT NOT NULL
   );
   CREATE INDEX IF NOT EXISTS mensajes_por_conversacion ON mensajes(conversacion_id, id);
+  CREATE INDEX IF NOT EXISTS mensajes_por_fecha ON mensajes(creado);
   CREATE TABLE IF NOT EXISTS oportunidades (
     id INTEGER PRIMARY KEY,
     titulo TEXT NOT NULL,
@@ -80,9 +81,11 @@ Si no sabes algo, dilo y ofrece pasar la conversación a una persona.',
     ajustes TEXT NOT NULL DEFAULT '{}'
   );
   INSERT OR IGNORE INTO agente (id) VALUES (1);
-  CREATE TABLE IF NOT EXISTS sesiones (huella TEXT PRIMARY KEY, expira INTEGER NOT NULL);
+  CREATE TABLE IF NOT EXISTS accesos (id INTEGER PRIMARY KEY, huella TEXT NOT NULL UNIQUE, expira INTEGER NOT NULL, abierta TEXT NOT NULL, equipo TEXT NOT NULL);
+  DROP TABLE IF EXISTS sesiones; -- la de antes de saber desde qué equipo se entró
   CREATE TABLE IF NOT EXISTS intentos (momento INTEGER NOT NULL);
   CREATE TABLE IF NOT EXISTS conexiones (nombre TEXT PRIMARY KEY, clave TEXT NOT NULL);
+  CREATE TABLE IF NOT EXISTS fallas (id INTEGER PRIMARY KEY, momento TEXT NOT NULL, conversacion INTEGER NOT NULL, texto TEXT NOT NULL);
 `;
 
 async function enInternet(url: string): Promise<Motor> {

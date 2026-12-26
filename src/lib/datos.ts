@@ -1,6 +1,6 @@
 // Lecturas y escrituras de contactos, conversaciones, embudo, citas y agente.
 import { correr, insertar, juntos, todas, una } from './db.ts';
-import { ahora, aTexto } from './fechas.ts';
+import { ahora, aTexto, dia } from './fechas.ts';
 import { AJUSTES, type Agente, type Autor, type Cita, type Contacto, type Conversacion, type Etapa, type Mensaje, type Modo, type Oportunidad } from './tipos.ts';
 
 // ---------- Contactos
@@ -27,6 +27,15 @@ export const borrarContacto = (id: number) =>
     ['UPDATE citas SET contacto_id = NULL WHERE contacto_id = ?', id],
     ['DELETE FROM contactos WHERE id = ?', id],
   );
+// Cuando la persona pide que se borren sus datos: se va todo lo suyo, no solo la ficha.
+export const borrarPersona = (id: number) =>
+  juntos(
+    ['DELETE FROM mensajes WHERE conversacion_id IN (SELECT id FROM conversaciones WHERE contacto_id = ?)', id],
+    ['DELETE FROM conversaciones WHERE contacto_id = ?', id],
+    ['DELETE FROM oportunidades WHERE contacto_id = ?', id],
+    ['DELETE FROM citas WHERE contacto_id = ?', id],
+    ['DELETE FROM contactos WHERE id = ?', id],
+  );
 
 // ---------- Conversaciones
 const CONVERSACION = `
@@ -43,9 +52,11 @@ export const leerConversacion = (id: number) => una<Conversacion>(`${CONVERSACIO
 export const leerMensajes = (id: number) =>
   todas<Mensaje>('SELECT id, autor, texto, creado FROM mensajes WHERE conversacion_id = ? ORDER BY id', id);
 
-export async function crearConversacion() {
+// «permiso»: el aviso de datos que la persona acepta. Se guarda tal como lo leyó, para poder demostrarlo.
+export async function crearConversacion(permiso = '') {
   const { activo, saludo } = await leerAgente();
   const id = await insertar('INSERT INTO conversaciones (modo, actualizada) VALUES (?, ?)', activo ? 'agente' : 'persona', ahora());
+  if (permiso) await agregarMensaje(id, 'sistema', `Aceptó el aviso de datos: «${permiso}»`);
   if (activo && saludo) await agregarMensaje(id, 'agente', saludo);
   return id;
 }
@@ -56,6 +67,13 @@ export async function agregarMensaje(conversacion: number, autor: Autor, texto: 
     ['UPDATE conversaciones SET actualizada = ? WHERE id = ?', creado, conversacion],
   );
 }
+// Respuestas del agente hoy: en total, y a esta persona aunque haya abierto varias conversaciones.
+export const respuestasDeHoy = async (conversacion: number) =>
+  (await una<{ dia: number; persona: number }>(
+    `SELECT COUNT(*) AS dia, COALESCE(SUM(CASE WHEN v.id = ? OR v.contacto_id = (SELECT contacto_id FROM conversaciones WHERE id = ?) THEN 1 ELSE 0 END), 0) AS persona
+     FROM mensajes m JOIN conversaciones v ON v.id = m.conversacion_id WHERE m.creado >= ? AND m.autor = 'agente'`,
+    conversacion, conversacion, dia(ahora()),
+  ))!;
 export const cambiarModo = (id: number, modo: Modo, motivo = '') =>
   correr('UPDATE conversaciones SET modo = ?, motivo = ? WHERE id = ?', modo, motivo, id);
 export async function responderComoPersona(id: number, texto: string) {
@@ -115,11 +133,14 @@ export async function leerAgente(): Promise<Agente> {
     pasa_a_persona: !!f.pasa_a_persona,
   };
 }
-export async function guardarAgente({ nombre, negocio, tono, comportamiento, limites, saludo, activo, guarda_contactos, agenda_citas, pasa_a_persona, ...ajustes }: Agente) {
+export async function guardarAgente({ nombre, negocio, tono, comportamiento, limites, saludo, activo, guarda_contactos, agenda_citas, pasa_a_persona, ...ajustes }: Omit<Agente, 'politica_desde'>) {
+  const antes = await leerAgente();
+  const igual = (['responsable', 'direccion', 'correo_datos', 'telefono_datos'] as const).every((c) => ajustes[c] === antes[c]);
+  const politica_desde = (igual && antes.politica_desde) || ahora();
   await correr(
     `UPDATE agente SET nombre = ?, negocio = ?, tono = ?, comportamiento = ?, limites = ?, saludo = ?,
        activo = ?, guarda_contactos = ?, agenda_citas = ?, pasa_a_persona = ?, ajustes = ? WHERE id = 1`,
     nombre, negocio, tono, comportamiento, limites, saludo,
-    Number(activo), Number(guarda_contactos), Number(agenda_citas), Number(pasa_a_persona), JSON.stringify(ajustes),
+    Number(activo), Number(guarda_contactos), Number(agenda_citas), Number(pasa_a_persona), JSON.stringify({ ...ajustes, politica_desde }),
   );
 }

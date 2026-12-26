@@ -14,6 +14,7 @@
     "tema": "astryx theme build src/tema/origen/cluster.ts --out src/tema/cluster.css"
   },
   "dependencies": {
+    "@anthropic-ai/sdk": "^1.25.0",
     "@astrojs/node": "^11.2.2",
     "@astrojs/react": "^7.1.11",
     "@astrojs/vercel": "^12.0.3",
@@ -24,7 +25,8 @@
     "@stylexjs/stylex": "^0.19.2",
     "astro": "^7.5.3",
     "react": "^19.3.1",
-    "react-dom": "^19.3.1"
+    "react-dom": "^19.3.1",
+    "uqr": "^0.1.3"
   },
   "devDependencies": {
     "@astrojs/check": "^0.9.12",

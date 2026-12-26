@@ -3,9 +3,10 @@ import { z } from 'astro/zod';
 import * as datos from '../lib/datos.ts';
 import { borrarArticulo, guardarArticulo } from '../lib/conocimiento.ts';
 import { hora, normalizar } from '../lib/fechas.ts';
-import { DURACION, entrar, estrenar, GALLETA, salir } from '../lib/sesion.ts';
-import { conexion, guardarClave, problemaConLaClave } from '../lib/nvidia.ts';
-import { ETAPAS, LARGOS, MINIMO_CLAVE, MOMENTOS, OBJETIVOS, PIDE, TONOS, TRATOS } from '../lib/tipos.ts';
+import { activarSegundo, cambiarClave, cerrarAcceso, cerrarLosDemas, DURACION, entrar, estrenar, GALLETA, listarAccesos, prepararSegundo, quitarSegundo, salir } from '../lib/sesion.ts';
+import { activarAvisos, olvidarFallas, probarAviso } from '../lib/avisos.ts';
+import { conexion, elegirModelo, guardarClave, problemaConLaClave } from '../lib/modelo.ts';
+import { ETAPAS, LARGOS, MINIMO_CLAVE, MODELOS, MOMENTOS, OBJETIVOS, PIDE, TONOS, TRATOS } from '../lib/tipos.ts';
 
 const id = z.number().int().positive();
 const texto = (tope: number) => z.string().trim().max(tope, `Máximo ${tope} caracteres`);
@@ -13,6 +14,8 @@ const requerido = (tope: number, aviso: string) => texto(tope).min(1, aviso);
 const etapa = z.enum(ETAPAS.map((e) => e.id));
 const uno = <const V extends string>(lista: readonly { value: V }[]) => z.enum(lista.map((x) => x.value));
 const media = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, 'Elige una hora');
+
+const correo = z.union([z.literal(''), z.email('Revisa el correo')]);
 
 function existe<T>(fila: T | undefined): T {
   if (!fila) throw new ActionError({ code: 'NOT_FOUND', message: 'Ese registro ya no existe. Recarga la página.' });
@@ -22,12 +25,19 @@ function existe<T>(fila: T | undefined): T {
 const nada = z.object({});
 const borrar = (tarea: (id: number) => Promise<unknown>) => defineAction({ input: z.object({ id }), handler: async ({ id }) => void (await tarea(id)) });
 
+const codigo = z.string().trim().max(20).default('');
+function sinError<T>(r: T) {
+  if (r && typeof r === 'object' && 'error' in r) throw new ActionError({ code: 'BAD_REQUEST', message: String(r.error) });
+  return r as Exclude<T, { error: string }>;
+}
+
 const acceso = (tarea: typeof entrar, minimo: number) =>
   defineAction({
-    input: z.object({ clave: z.string().min(minimo).max(200) }),
-    handler: async ({ clave }, ctx) => {
-      const r = await tarea(clave);
+    input: z.object({ clave: z.string().min(minimo).max(200), codigo }),
+    handler: async ({ clave, codigo }, ctx) => {
+      const r = await tarea(clave, codigo, ctx.request.headers.get('user-agent') ?? '');
       if ('error' in r) throw new ActionError({ code: 'UNAUTHORIZED', message: r.error });
+      if ('pideCodigo' in r) return r;
       ctx.cookies.set(GALLETA, r.ficha, { httpOnly: true, sameSite: 'lax', secure: import.meta.env.PROD, path: '/', maxAge: DURACION });
     },
   });
@@ -43,19 +53,42 @@ export const server = {
     },
   }),
 
+  seguridad: {
+    clave: defineAction({
+      input: z.object({ actual: z.string().max(200), nueva: z.string().min(MINIMO_CLAVE, `Usa ${MINIMO_CLAVE} letras o más. Una frase corta sirve.`).max(200) }),
+      handler: async ({ actual, nueva }, ctx) => {
+        const ficha = ctx.cookies.get(GALLETA)?.value;
+        sinError(await cambiarClave(actual, nueva, ficha));
+        return listarAccesos(ficha);
+      },
+    }),
+    preparar: defineAction({ input: nada, handler: () => prepararSegundo() }),
+    activar: defineAction({ input: z.object({ codigo }), handler: async ({ codigo }) => sinError(await activarSegundo(codigo)) }),
+    quitar: defineAction({ input: z.object({ codigo }), handler: async ({ codigo }) => sinError(await quitarSegundo(codigo)) }),
+    cerrar: defineAction({
+      input: z.object({ id: id.optional() }), // sin id, todas menos esta
+      handler: async ({ id }, ctx) => {
+        const ficha = ctx.cookies.get(GALLETA)?.value;
+        await (id ? cerrarAcceso(id) : cerrarLosDemas(ficha));
+        return listarAccesos(ficha);
+      },
+    }),
+  },
+
   contactos: {
     guardar: defineAction({
       input: z.object({
         id: id.optional(),
         nombre: requerido(120, 'Escribe el nombre'),
         telefono: texto(40),
-        correo: z.union([z.literal(''), z.email('Revisa el correo')]),
+        correo,
         etiquetas: z.array(requerido(40, 'Etiqueta vacía')).max(20),
         notas: texto(5000),
       }),
       handler: async (c) => existe(await datos.guardarContacto(c)),
     }),
     borrar: borrar(datos.borrarContacto),
+    borrarTodo: borrar(datos.borrarPersona),
   },
 
   oportunidades: {
@@ -139,6 +172,13 @@ export const server = {
         horario: z.array(z.object({ desde: media, hasta: media }).refine((f) => f.desde < f.hasta, 'La hora de cierre va después de la de apertura').nullable()).length(7),
         cuando_pasa: texto(2000),
         mensaje_pasa: texto(500),
+        pide_permiso: z.boolean(),
+        responsable: texto(160),
+        direccion: texto(200),
+        correo_datos: correo,
+        telefono_datos: texto(40),
+        tope_persona: z.number().int().min(1).max(1000),
+        tope_dia: z.number().int().min(1).max(100_000),
       }),
       handler: (a) => datos.guardarAgente(a),
     }),
@@ -147,16 +187,36 @@ export const server = {
   conexion: {
     guardar: defineAction({
       input: z.object({
-        clave: z.string().trim().min(1, 'Pega la clave').max(300, 'Eso no parece una clave').regex(/^\S*$/, 'La clave no lleva espacios').superRefine(async (v, ctx) => {
-          if (!v || v.length > 300 || /\s/.test(v)) return;
-          const problema = await problemaConLaClave(v);
-          if (problema) ctx.addIssue({ code: 'custom', message: problema });
-        }),
+        proveedor: uno(MODELOS),
+        clave: z.string().trim().min(1, 'Pega la clave').max(300, 'Eso no parece una clave').regex(/^\S*$/, 'La clave no lleva espacios'),
+      }).superRefine(async ({ proveedor, clave }, ctx) => {
+        if (!clave || clave.length > 300 || /\s/.test(clave)) return; // ya tiene su aviso
+        const problema = await problemaConLaClave(proveedor, clave);
+        if (problema) ctx.addIssue({ code: 'custom', path: ['clave'], message: problema });
       }),
-      handler: async ({ clave }) => {
-        await guardarClave(clave);
+      handler: async ({ proveedor, clave }) => {
+        await guardarClave(proveedor, clave);
         return conexion();
       },
+    }),
+    elegir: defineAction({
+      input: z.object({ proveedor: uno(MODELOS) }),
+      handler: async ({ proveedor }) => {
+        if (!(await conexion()).claves[proveedor].origen) throw new ActionError({ code: 'BAD_REQUEST', message: 'Primero pega la clave de ese modelo.' });
+        await elegirModelo(proveedor);
+        return conexion();
+      },
+    }),
+  },
+
+  avisos: {
+    revisado: defineAction({ input: nada, handler: () => olvidarFallas() }),
+    activar: defineAction({ input: z.object({ si: z.boolean() }), handler: ({ si }) => activarAvisos(si) }),
+    probar: defineAction({
+      input: nada,
+      handler: () => probarAviso().catch(() => {
+        throw new ActionError({ code: 'BAD_REQUEST', message: 'No se pudo enviar el aviso. Vuelve a probar en un momento.' });
+      }),
     }),
   },
 

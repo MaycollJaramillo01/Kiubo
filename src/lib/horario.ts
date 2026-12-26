@@ -4,6 +4,7 @@ import { ahora, aTexto, dia, fechaLarga, hora, MESES, nombreDia, sumarDias } fro
 import type { Agente, Cita, Mensaje } from './tipos.ts';
 
 type Reglas = Pick<Agente, 'horario' | 'minutos' | 'anticipacion'>;
+const sinTildes = (t: string) => t.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase().replace(/\s+/g, ' ');
 const franja = (r: Reglas, fecha: string) => r.horario[new Date(`${dia(fecha)}T12:00:00`).getDay()];
 const mas = (fecha: string, minutos: number) => aTexto(new Date(new Date(fecha).getTime() + minutos * 60_000));
 
@@ -37,13 +38,35 @@ export function horasLibres(r: Reglas, fecha: string, citas: Pick<Cita, 'inicio'
     if (t >= primeraReserva(r) && !ocupada(t)) libres.push(t.slice(11, 16));
   return libres;
 }
-// Las horas de ese día y, si no queda ninguna, las del siguiente con espacio.
-export async function buscarHoras(r: Reglas, desde: string) {
+// ¿Pidió la mañana, la tarde o la noche? Vale el último mensaje que lo dice. «Mañana» sola es el día siguiente y «buenas tardes» es un saludo.
+const PARTES = [
+  { nombre: 'mañana', de: '00:00', a: '12:00', dice: /\b(la|esta) manana\b|\btemprano\b|(?<!good )\bmorning\b/ },
+  { nombre: 'tarde', de: '12:00', a: '19:00', dice: /\b(la|esta|manana|lunes|martes|miercoles|jueves|viernes|sabado|domingo) tarde\b|(?<!good )\bafternoon\b/ },
+  { nombre: 'noche', de: '18:00', a: '24:00', dice: /\b(la|esta) noche\b|(?<!good )\b(evening|night)\b/ },
+];
+export type Parte = (typeof PARTES)[number];
+export function partePedida(mensajes: Pick<Mensaje, 'autor' | 'texto'>[]): Parte | undefined {
+  for (const m of mensajes.filter((m) => m.autor === 'cliente').reverse()) {
+    const dichas = PARTES.filter((p) => p.dice.test(sinTildes(m.texto)));
+    if (dichas.length) return dichas.length === 1 ? dichas[0] : undefined; // «en la mañana o en la tarde» es cualquiera
+  }
+}
+// Las horas de ese día y, si no queda ninguna, las del siguiente con espacio. Si pidió una parte del día, solo las de esa parte.
+export async function buscarHoras(r: Reglas, desde: string, parte?: Parte) {
   const citas = await listarCitas(sumarDias(desde, -1), sumarDias(desde, 30));
   for (let n = 0; n < 30; n++) {
     const fecha = sumarDias(desde, n);
-    const libres = horasLibres(r, fecha, citas);
-    if (libres.length) return { fecha, dia: fechaLarga(fecha), libres, ...(n && { aviso: `El ${fechaLarga(desde)} no hay horas libres. Este es el siguiente día con espacio.` }) };
+    const todas = horasLibres(r, fecha, citas);
+    if (!todas.length) continue;
+    const suyas = parte ? todas.filter((h) => h >= parte.de && h < parte.a) : todas;
+    const aviso = [
+      n && `El ${fechaLarga(desde)} no hay horas libres. Este es el siguiente día con espacio.`,
+      parte && (suyas.length ? `Son solo las de la ${parte.nombre}, como pidió.` : `Ese día no queda nada por la ${parte.nombre}: díselo. Estas son las demás horas.`),
+    ].filter(Boolean).join(' ');
+    const libres = suyas.length ? suyas : todas;
+    // Tres repartidas y ya escritas: si solo ve la lista, el modelo la recita entera.
+    const ofrece = [...new Set([0, libres.length >> 1, libres.length - 1])].map((i) => hora(`${fecha}T${libres[i]}`));
+    return { fecha, dia: fechaLarga(fecha), ofrece, libres, ...(aviso && { aviso }) };
   }
   return { libres: [], aviso: 'No hay horas libres en los próximos 30 días.' };
 }
@@ -62,7 +85,7 @@ const FECHAS = new RegExp(`\\b(?:${SEMANA}|el|dia) (\\d{1,2})\\b|\\b(\\d{1,2})(?
 
 export function nombra(m: Pick<Mensaje, 'autor' | 'texto' | 'creado'>) {
   const horas: string[] = [];
-  const resto = m.texto.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase().replace(/\s+/g, ' ').replace(TRAMOS, ' ')
+  const resto = sinTildes(m.texto).replace(TRAMOS, ' ')
     .replace(/\bmedio ?dia\b/g, '12:00 pm')
     .replace(HORAS, (todo, las, num, min, y, parte) => {
       if (!las && !min && !/^([ap]\.? ?m|de)/.test(parte ?? '')) return todo; // «una por la mañana» es una cita, no la una

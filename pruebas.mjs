@@ -5,12 +5,18 @@ import { createServer } from 'node:http';
 
 const guion = []; // lo que contestará el modelo simulado, una entrada por solicitud
 const recibido = [];
+const avisos = []; // lo que llegaría al celular
 const nvidia = createServer(async (req, res) => {
   let cuerpo = '';
   for await (const p of req) cuerpo += p;
-  recibido.push(JSON.parse(cuerpo));
+  if (req.url === '/ntfy') return void (avisos.push(JSON.parse(cuerpo)), res.end('{}'));
+  recibido.push({ ...JSON.parse(cuerpo), ruta: req.url, clave: req.headers['x-api-key'] ?? req.headers.authorization });
   const turno = guion.shift();
-  if (turno.estado) return res.writeHead(turno.estado).end('{}');
+  if (turno.estado) return res.writeHead(turno.estado, { 'Content-Type': 'application/json' }).end(JSON.stringify({ error: { type: 'x', code: turno.codigo, message: turno.codigo ?? '' } }));
+  if (req.url.startsWith('/v1/messages')) {
+    const content = (turno.usa ?? []).map(([name, input], i) => ({ type: 'tool_use', id: `toolu_${recibido.length}_${i}`, name, input }));
+    return res.writeHead(200, { 'Content-Type': 'application/json' }).end(JSON.stringify({ id: 'm', type: 'message', role: 'assistant', model: 'x', content, stop_reason: turno.corta ?? 'tool_use', usage: {} }));
+  }
   res.writeHead(200, { 'Content-Type': 'text/event-stream' });
   const enviar = (delta) => `data: ${JSON.stringify({ choices: [{ delta }] })}\n\n`;
   let salida = '';
@@ -29,16 +35,21 @@ await new Promise((ok) => nvidia.listen(0, '127.0.0.1', ok));
 
 Object.assign(process.env, {
   BASE_DE_DATOS: ':memory:', TURSO_DATABASE_URL: process.env.PRUEBAS_TURSO ?? '', CLAVE_ACCESO: 'clave-de-prueba', NVIDIA_API_KEY: 'prueba', ZONA_HORARIA: 'America/Bogota',
-  NVIDIA_BASE_URL: `http://127.0.0.1:${nvidia.address().port}`,
+  NTFY_URL: `http://127.0.0.1:${nvidia.address().port}/ntfy`,
+  NVIDIA_BASE_URL: `http://127.0.0.1:${nvidia.address().port}`, OPENAI_BASE_URL: `http://127.0.0.1:${nvidia.address().port}/openai`, ANTHROPIC_BASE_URL: `http://127.0.0.1:${nvidia.address().port}`,
 });
 const datos = await import('./src/lib/datos.ts');
 const { correr, todas } = await import('./src/lib/db.ts');
-const { atender, historial, instrucciones } = await import('./src/lib/agente.ts');
+const { atender, historial, idiomaDe, instrucciones } = await import('./src/lib/agente.ts');
 const { borrarArticulo, buscarConocimiento, guardarArticulo, trocear } = await import('./src/lib/conocimiento.ts');
-const { ahora, lunesDe, normalizar, sumarDias } = await import('./src/lib/fechas.ts');
-const { entrar, estrenar, hayClaveDeAcceso, sesionValida, salir } = await import('./src/lib/sesion.ts');
-const { abierto, buscarHoras, horarioEnTexto, horasLibres, sinElegir } = await import('./src/lib/horario.ts');
-const { conexion, guardarClave, pedirModelo, problemaConLaClave } = await import('./src/lib/nvidia.ts');
+const { ahora, fechaLarga, lunesDe, normalizar, sumarDias } = await import('./src/lib/fechas.ts');
+const { activarSegundo, cambiarClave, cerrarAcceso, cerrarLosDemas, codigoDe, entrar, estrenar, hayClaveDeAcceso, listarAccesos, prepararSegundo, quitarSegundo, sesionValida, salir, turnoDe } = await import('./src/lib/sesion.ts');
+const { abierto, buscarHoras, horarioEnTexto, horasLibres, partePedida, sinElegir } = await import('./src/lib/horario.ts');
+const { aCsv, copia, ultimaCopia } = await import('./src/lib/copia.ts');
+const { activarAvisos, listarFallas, olvidarFallas, probarAviso } = await import('./src/lib/avisos.ts');
+const { avisoDeDatos, faltaEnElAviso } = await import('./src/lib/permiso.ts');
+const { POST } = await import('./src/pages/api/chat.ts');
+const { conexion, elegirModelo, guardarClave, pedirModelo, problemaConLaClave } = await import('./src/lib/modelo.ts');
 const DE_FABRICA = await datos.leerAgente();
 // Para que las pruebas no dependan del día en que se ejecutan.
 const SIEMPRE = Array(7).fill({ desde: '08:00', hasta: '20:00' });
@@ -131,6 +142,19 @@ const pruebas = {
       ['hora', '2026-12-26T08:00', 'mañana a las 8 de la noche'],
     ]) assert.equal(falta(inicio, ...textos), que, textos.join(' / '));
   },
+  async 'horario: si pide la tarde, solo se ofrecen horas de la tarde'() {
+    const dice = (...textos) => partePedida(textos.map((t) => ({ autor: t.startsWith('>') ? 'agente' : 'cliente', texto: t })))?.nombre;
+    for (const [parte, ...textos] of [
+      ['tarde', 'el martes en la tarde'], ['tarde', 'martes tarde'], ['mañana', 'por la mañana', '>¿A las 9?'], ['noche', 'esta noche'], ['tarde', 'Tuesday afternoon'], ['mañana', 'por la tarde', 'mejor temprano'],
+      [undefined, 'Buenas tardes, quiero una cita'], [undefined, 'mañana'], [undefined, 'más tarde te digo'], [undefined, 'en la mañana o en la tarde'], [undefined, 'Good evening!'],
+    ]) assert.equal(dice(...textos), parte, textos.join(' / '));
+    const reglas = { horario: Array(7).fill({ desde: '09:00', hasta: '19:00' }), minutos: 60, anticipacion: 0 };
+    const tarde = await buscarHoras(reglas, '2031-02-03', partePedida([{ autor: 'cliente', texto: 'en la tarde' }]));
+    assert.deepEqual([tarde.libres[0], tarde.libres.at(-1), tarde.ofrece], ['12:00', '18:00', ['12:00 p. m.', '3:00 p. m.', '6:00 p. m.']]);
+    const noche = await buscarHoras({ ...reglas, horario: Array(7).fill({ desde: '09:00', hasta: '12:00' }) }, '2031-02-03', partePedida([{ autor: 'cliente', texto: 'en la noche' }]));
+    assert.match(noche.aviso, /no queda nada por la noche/);
+    assert.equal(noche.libres.length, 3, 'ofrece las demás');
+  },
   async 'agente: lo que se elige en pantalla llega a sus instrucciones'() {
     const a = {
       ...(await datos.leerAgente()), objetivo: 'ventas', trato: 'usted', largo: 'corto', pasos: ['Pregunta la ocasión', 'Pregunta la talla'],
@@ -141,6 +165,36 @@ const pruebas = {
     for (const x of [/Ayudar a la persona a elegir/, /de usted/, /Una o dos frases/, /1\. Pregunta la ocasión\n2\. Pregunta la talla/, /Si el cliente pide fotos: Pásalo/, /Cliente: ¿Hay rojo\?\nTú: Se lo confirmo/, /¿Qué talla usas\? \(necesario\)/, /Correo \(opcional\)/, /Nunca digas que algo está disponible/]) assert.match(t, x);
     const sin = await instrucciones({ ...a, guarda_contactos: false, agenda_citas: false, pasa_a_persona: false, pasos: [], situaciones: [], ejemplos: [] }, 'hola');
     assert.doesNotMatch(sin, /DATOS QUE PIDES|PASOS DE|EJEMPLOS|guardar_contacto|agendar_cita|pasar_a_persona/);
+  },
+  'agente: reconoce el idioma del cliente'() {
+    for (const [idioma, ...textos] of [
+      ['inglés', 'Hi, how much is a haircut with beard?', 'Hello', 'Do you open on Sundays?', 'Haircut and beard is $50.000.'], ['portugués', 'Oi, quanto custa o corte?', 'O corte custa $35.000.'], ['francés', 'Bonjour, avez-vous une place demain ?'],
+      [undefined, 'Hola', 'ola quiero una cita', '¿Tienen el Open Bar?', 'ok', '¿Cuánto cuesta el corte y la barba?', 'Sí', '300 555 0102', 'tienen wifi mientras espero?', 'Corte y barba: $50.000.', 'a las 3'],
+    ]) for (const t of textos) assert.equal(idiomaDe(t), idioma, t);
+    assert.equal(idiomaDe('ok', 'No', 'How much is it?', 'Hola, buenas'), 'inglés', 'un «ok» no cambia el idioma de la charla');
+    assert.equal(idiomaDe('¿Y en español?', 'How much is it?'), undefined);
+  },
+  async 'agente: si le escriben en inglés y contesta en español, se traduce antes de entregarlo'() {
+    const id = await nueva();
+    const dice = (mensaje) => ({ usa: [['responder', { pregunta: 'nada', dato: 'ninguna', revision: 'no preguntó', mensaje }]] });
+    guion.push(dice('Hola, ¿en qué te ayudo?'), { usa: [['traducir', { traducido: 'Hi, how can I help you?' }]] });
+    assert.deepEqual((await hablar(id, 'Hello, can you help me?')).filter((e) => e.tipo === 'texto').map((e) => e.texto), ['Hi, how can I help you?']);
+    assert.match(recibido.at(-1).messages[1].content, /Traduce al inglés este mensaje: «Hola/);
+    assert.match(recibido.at(-2).messages[0].content, /Contesta en inglés/);
+    assert.ok(recibido.at(-2).messages[0].content.includes(fechaLarga(ahora())), 'sabe en qué día está');
+    for (const [traducido, llega] of [['Corte: R$35.000.', 'Corte: $35.000.'], ['O corte custa $53.000.', 'El corte cuesta $35.000.']]) {
+      guion.push(dice('El corte cuesta $35.000.'), { usa: [['traducir', { traducido }]] });
+      assert.equal((await hablar(id, 'Oi, quanto custa o corte?')).find((e) => e.tipo === 'texto').texto, llega, 'la moneda y los precios no cambian');
+    }
+    const van = recibido.length;
+    guion.push(dice('We are open on Monday.'));
+    await hablar(id, 'When do you open?');
+    assert.equal(recibido.length, van + 1, 'si ya va en su idioma, no se gasta otra solicitud');
+    const antes = console.error;
+    console.error = () => {};
+    guion.push(dice('Hola, dime.'), { estado: 500 });
+    assert.equal((await hablar(id, 'Are you there? Please')).find((e) => e.tipo === 'texto').texto, 'Hola, dime.', 'si no se puede traducir, contesta igual');
+    console.error = antes;
   },
   async 'agente: responde por partes y guarda el mensaje completo'() {
     const id = await nueva();
@@ -187,6 +241,11 @@ const pruebas = {
     const plazo = { usa: [['responder', { pregunta: 'si llega a Pasto', dato: 'No hacemos devoluciones de dinero.', revision: 'no preguntó', mensaje: 'Tarda entre 3 y 5 días hábiles.' }]] };
     guion.push(plazo, plazo);
     assert.match(leido(await hablar(id, '¿Cuánto tarda a Pasto?')), /^Ese dato no lo tengo/, 'un plazo que nadie escribió no se entrega');
+    guion.push({ usa: [['responder', { dato: 'ninguna', revision: 'dato no lo contesta', mensaje: "I don't have that information, but the team can confirm it." }]] });
+    assert.match(leido(await hablar(id, 'Do you have parking?')), /^I don't have that/, 'reconocerlo en inglés también vale');
+    const ingles = { usa: [['responder', { dato: 'ninguna', revision: 'no preguntó', mensaje: 'It takes 3 to 5 days.' }]] };
+    guion.push(ingles, ingles, { usa: [['traducir', { traducido: "I don't have that." }]] });
+    assert.equal(leido(await hablar(id, 'How long does it take?')), "I don't have that.", 'un plazo inventado en inglés tampoco se entrega');
     await borrarArticulo(cambios.id);
   },
   async 'agente: si NVIDIA está saturada, espera y reintenta sin que se note'() {
@@ -328,13 +387,200 @@ const pruebas = {
   },
   async 'conexión: comprueba la clave, la de pantalla manda y nunca sale completa'() {
     guion.push({ estado: 403 });
-    assert.match(await problemaConLaClave('mala'), /no reconoce/);
+    assert.match(await problemaConLaClave('nvidia', 'mala'), /no reconoce/);
     guion.push({ texto: ['H'] });
-    assert.equal(await problemaConLaClave('buena'), undefined);
-    assert.deepEqual([(await conexion()).origen, (await conexion()).fin], ['archivo', 'ueba']);
-    await guardarClave('nvapi-secreta-9876');
-    assert.deepEqual([(await conexion()).origen, (await conexion()).fin], ['pantalla', '9876']);
+    assert.equal(await problemaConLaClave('nvidia', 'buena'), undefined);
+    assert.deepEqual((await conexion()).claves.nvidia, { origen: 'archivo', fin: 'ueba' });
+    await guardarClave('nvidia', 'nvapi-secreta-9876');
+    assert.deepEqual((await conexion()).claves.nvidia, { origen: 'pantalla', fin: '9876' });
     assert.ok(!JSON.stringify(await conexion()).includes('secreta'));
+  },
+  async 'modelos: OpenAI y Claude hacen lo mismo que NVIDIA, y avisan si no hay saldo'() {
+    const antes = console.error;
+    console.error = () => {};
+    for (const [p, mala] of [['openai', { estado: 429, codigo: 'insufficient_quota' }], ['claude', { estado: 400, codigo: 'Your credit balance is too low' }]]) {
+      guion.push({ estado: 401 }, mala, { usa: [['responder', { mensaje: 'x' }]] });
+      assert.match(await problemaConLaClave(p, 'mala'), /no reconoce/);
+      assert.match(await problemaConLaClave(p, 'pobre'), /no tiene saldo/);
+      assert.equal(await problemaConLaClave(p, 'buena'), undefined);
+      await guardarClave(p, `clave-de-${p}`);
+      assert.equal((await conexion()).enUso, p);
+      const id = await nueva();
+      const dia = sumarDias(manana, p === 'claude' ? 3 : 4);
+      guion.push({ usa: [['ver_horarios', { dia }]] }, { usa: [['responder', { pregunta: 'nada', dato: 'ninguna', revision: 'no preguntó', mensaje: '¿Te sirve a las 9?' }]] });
+      assert.equal((await hablar(id, '¿Qué horas hay?')).find((e) => e.tipo === 'texto').texto, '¿Te sirve a las 9?');
+      const [uno, dos] = recibido.slice(-2);
+      assert.ok(dos.clave.endsWith(`clave-de-${p}`));
+      if (p === 'openai') assert.deepEqual([uno.ruta, uno.model, uno.reasoning_effort, uno.max_tokens, uno.temperature], ['/openai/chat/completions', 'gpt-6-luna', 'none', undefined, undefined]);
+      else {
+        assert.deepEqual([uno.model, uno.tool_choice.type, uno.temperature], ['claude-haiku-5-5', 'any', undefined]);
+        assert.match(uno.system, /^IDENTIDAD/);
+        assert.deepEqual(dos.messages.map((m) => [m.role, m.content[0].type]), [['user', 'text'], ['assistant', 'tool_use'], ['user', 'tool_result']]);
+        assert.equal(dos.messages[1].content[0].id, dos.messages[2].content[0].tool_use_id);
+        assert.ok(uno.tools.every((t) => t.name && t.input_schema.type === 'object'));
+        guion.push({ corta: 'refusal' });
+        assert.match((await hablar(id, 'x')).at(-1).texto, /no quiso contestar/);
+      }
+      guion.push(mala);
+      assert.match((await hablar(id, 'Hola')).at(-1).texto, /no tiene saldo/);
+    }
+    await elegirModelo('nvidia');
+    console.error = antes;
+  },
+  async 'permiso de datos: sin aceptarlo no se guarda nada, y queda constancia de lo aceptado'() {
+    const antes = await datos.leerAgente();
+    assert.ok(antes.pide_permiso, 'viene encendido');
+    await datos.guardarAgente({ ...antes, responsable: 'Barbería Uno', direccion: 'Calle 1, Bogotá', correo_datos: 'datos@uno.test', telefono_datos: '' });
+    const a = await datos.leerAgente();
+    assert.deepEqual(faltaEnElAviso(a), ['el teléfono']);
+    const pedir = (cuerpo) => POST({ request: new Request('http://x', { method: 'POST', body: JSON.stringify(cuerpo) }) });
+    const cuantas = async () => (await todas('SELECT id FROM conversaciones')).length;
+    const habia = await cuantas();
+    for (const permiso of [undefined, '', 'otro texto']) assert.equal((await pedir({ texto: 'Hola', permiso })).status, 403);
+    assert.equal(await cuantas(), habia);
+    const aviso = avisoDeDatos(a);
+    assert.match(aviso, /inteligencia artificial.*Barbería Uno.*escribe a datos@uno\.test \(Calle 1, Bogotá\).*sensibles/s);
+    guion.push({ texto: ['¡Hola!'] });
+    const r = await pedir({ texto: 'Hola', permiso: aviso });
+    assert.equal(r.status, 200);
+    const { id } = JSON.parse((await r.text()).split('\n')[0]);
+    const m = await datos.leerMensajes(id);
+    assert.deepEqual([m[0].autor, m[0].texto.includes(aviso), !!m[0].creado], ['sistema', true, true]);
+    assert.match(recibido.at(-1).messages[0].content, /SUS DATOS PERSONALES[^#]*datos@uno\.test/);
+    const desde = a.politica_desde;
+    await datos.guardarAgente({ ...a, saludo: 'Otro saludo' });
+    assert.equal((await datos.leerAgente()).politica_desde, desde, 'la fecha solo cambia si cambia la política');
+    await datos.guardarAgente({ ...a, pide_permiso: false });
+    guion.push({ texto: ['Hola'] });
+    assert.equal((await pedir({ texto: 'Hola' }).then(async (x) => (await x.text(), x))).status, 200, 'se puede apagar');
+    await datos.guardarAgente(antes);
+  },
+  async 'borrar a una persona: se va todo lo suyo y nada de los demás'() {
+    const [ana, beto] = await Promise.all(['Ana B', 'Beto B'].map((nombre) => datos.guardarContacto({ nombre, telefono: '', correo: '', etiquetas: [], notas: '' })));
+    for (const c of [ana, beto]) {
+      const v = await nueva();
+      await datos.agregarMensaje(v, 'cliente', 'Hola');
+      await datos.vincularContacto(v, c.id);
+      await datos.guardarOportunidad({ titulo: 'Algo', contacto_id: c.id, valor: 0, etapa: 'nuevo' });
+      await datos.guardarCita({ titulo: 'Cita', contacto_id: c.id, inicio: `2032-01-0${c.id === ana.id ? 1 : 2}T09:00:00`, minutos: 30, notas: '', estado: 'pendiente' });
+    }
+    const suyo = async (c) => (await Promise.all(['conversaciones', 'oportunidades', 'citas'].map((t) => todas(`SELECT id FROM ${t} WHERE contacto_id = ?`, c.id)))).map((x) => x.length);
+    const total = (await todas('SELECT id FROM mensajes')).length;
+    const deAna = (await todas('SELECT m.id FROM mensajes m JOIN conversaciones v ON v.id = m.conversacion_id WHERE v.contacto_id = ?', ana.id)).length;
+    await datos.borrarPersona(ana.id);
+    assert.deepEqual([await suyo(ana), await suyo(beto), await datos.leerContacto(ana.id)], [[0, 0, 0], [1, 1, 1], undefined]);
+    assert.equal((await todas('SELECT id FROM mensajes')).length, total - deAna);
+    await datos.borrarPersona(beto.id);
+  },
+  async 'topes: al llegar deja de gastar, pasa la conversación y avisa'() {
+    const antes = await datos.leerAgente();
+    const { dia } = await datos.respuestasDeHoy(0);
+    await datos.guardarAgente({ ...antes, saludo: '', tope_persona: 1, tope_dia: dia + 100 });
+    const id = await nueva();
+    guion.push({ texto: ['Uno'] });
+    await hablar(id, 'Hola');
+    const van = recibido.length;
+    assert.deepEqual((await hablar(id, 'Otra')).map((e) => e.tipo), ['texto', 'espera']);
+    assert.equal(recibido.length, van, 'no llama al modelo');
+    const v = await datos.leerConversacion(id);
+    assert.deepEqual([v.modo, /tope de 1 respuestas/.test(v.motivo)], ['persona', true]);
+    const otra = await nueva();
+    guion.push({ texto: ['Hola'] });
+    assert.equal((await hablar(otra, 'Hola')).at(-1).tipo, 'fin', 'a los demás les sigue contestando');
+    const tema = await activarAvisos(true);
+    assert.match(tema, /^kiubo-[0-9a-f]{18}$/);
+    await datos.guardarAgente({ ...antes, saludo: '', tope_dia: dia + 1 });
+    assert.equal((await hablar(await nueva(), 'Hola')).at(-1).tipo, 'espera');
+    assert.deepEqual([avisos.length, avisos[0].topic], [1, tema]);
+    await activarAvisos(false);
+    await datos.guardarAgente(antes);
+  },
+  async 'fallas: quedan anotadas y avisan al celular una sola vez, sin datos del cliente'() {
+    const error = console.error;
+    console.error = () => {};
+    await olvidarFallas();
+    avisos.length = 0;
+    const id = await nueva();
+    const cae = async () => (guion.push({ estado: 401 }), hablar(id, 'Soy Marta y mi número es 300 555 0199'));
+    await cae();
+    assert.equal(avisos.length, 0, 'apagado no sale nada');
+    await activarAvisos(true);
+    await cae();
+    await cae();
+    assert.equal(avisos.length, 1);
+    assert.ok(!/Marta|0199/.test(JSON.stringify(avisos)));
+    const f = await listarFallas();
+    assert.deepEqual([f.length, f[0].conversacion, /rechazó la clave/.test(f[0].texto)], [3, id, true]);
+    await probarAviso();
+    assert.equal(avisos.length, 2);
+    await olvidarFallas();
+    assert.equal((await listarFallas()).length, 0);
+    await activarAvisos(false);
+    console.error = error;
+  },
+  async 'copia: sale completa, sin claves, y Excel no ejecuta lo que escribió un desconocido'() {
+    const c = await datos.guardarContacto({ nombre: '=HYPERLINK("http://malo.test")', telefono: '+57 300 555 0102', correo: '', etiquetas: ['vip', 'nuevo'], notas: 'dijo "hola"; y\nadiós' });
+    const { archivo, texto } = await copia('contactos');
+    assert.match(archivo, /^kiubo-contactos-\d{4}-\d\d-\d\d\.csv$/);
+    assert.ok(texto.startsWith('\u{FEFF}"Nombre";"Teléfono"'));
+    assert.ok(texto.includes('"\'=HYPERLINK(""http://malo.test"")";"+57 300 555 0102";"";"vip, nuevo";"dijo ""hola""; y\nadiós"'), texto.slice(0, 400));
+    assert.equal(aCsv([]), '\u{FEFF}\r\n');
+    for (const de of ['conversaciones', 'citas']) assert.ok((await copia(de)).texto.length > 50, de);
+    assert.equal(await copia('conexiones'), undefined);
+    assert.equal(await copia('toString'), undefined);
+    assert.equal(await ultimaCopia(), '');
+    await guardarClave('claude', 'sk-supersecreta');
+    const todo = (await copia('todo')).texto;
+    const j = JSON.parse(todo);
+    assert.ok(j.mensajes.length && j.contactos.some((x) => x.id === c.id) && j.agente.length === 1);
+    assert.ok(!/supersecreta|huella|segundo|"clave"/.test(todo));
+    assert.ok(await ultimaCopia());
+    await correr("DELETE FROM conexiones WHERE nombre IN ('claude', 'modelo')");
+    await datos.borrarContacto(c.id);
+  },
+  async 'segundo paso: pide el código, cada uno sirve una vez y los de recuperación también'() {
+    // Ejemplos del RFC 6238 (clave «12345678901234567890»).
+    const deEjemplo = Buffer.from('12345678901234567890').toString('hex');
+    for (const [s, codigo] of [[59, '287082'], [1111111109, '081804'], [20000000000, '353130']]) assert.equal(codigoDe(deEjemplo, turnoDe(s * 1000)), codigo);
+    const clave = process.env.CLAVE_ACCESO;
+    const { letras, qr } = await prepararSegundo();
+    assert.match(letras, /^([A-Z2-7]{4} ?){8}$/);
+    assert.match(decodeURIComponent(qr), /^data:image\/svg\+xml,<svg/);
+    const [{ clave: secreto }] = await todas("SELECT clave FROM conexiones WHERE nombre = 'segundo_pendiente'");
+    const de = (mas) => codigoDe(secreto, turnoDe(Date.now()) + mas);
+    assert.ok('ficha' in (await entrar(clave)), 'hasta comprobarlo no se pide');
+    assert.match((await activarSegundo('000000')).error, /no es/);
+    const { codigos } = await activarSegundo(` ${de(0).slice(0, 3)} ${de(0).slice(3)}`);
+    assert.equal(new Set(codigos).size, 8);
+    assert.equal(await prepararSegundo(), undefined, 'encendido, no se puede cambiar por otro sin quitarlo');
+    assert.deepEqual(await entrar(clave), { pideCodigo: true });
+    assert.match((await entrar('otra', de(1))).error, /contraseña/, 'con la contraseña mal no se llega al código');
+    assert.match((await entrar(clave, de(0))).error, /ya se usó/, 'el que se usó para activarlo');
+    const dos = await Promise.all([entrar(clave, de(1)), entrar(clave, de(1))]);
+    assert.equal(dos.filter((r) => 'ficha' in r).length, 1);
+    assert.ok('ficha' in (await entrar(clave, codigos[0].toLowerCase())));
+    assert.match((await entrar(clave, codigos[0])).error, /ya se usó/);
+    for (let i = 0; i < 12; i++) await entrar(clave, '111111');
+    assert.match((await entrar(clave, codigos[1])).error, /Demasiados/);
+    await correr('DELETE FROM intentos');
+    process.env.SIN_SEGUNDO_PASO = '1';
+    assert.ok('ficha' in (await entrar(clave)), 'salida de emergencia desde el servidor');
+    delete process.env.SIN_SEGUNDO_PASO;
+    assert.match((await quitarSegundo('000000')).error, /no es correcto/);
+    assert.equal(await quitarSegundo(codigos[2]), undefined);
+    assert.ok('ficha' in (await entrar(clave)));
+  },
+  async 'sesiones: se ven todas y se cierran de verdad'() {
+    await cerrarLosDemas();
+    const fichas = [];
+    for (const n of ['Mozilla/5.0 (Windows NT 10.0) Chrome/140 Safari/537', 'Mozilla/5.0 (iPhone) CriOS/140 Safari/604', '']) fichas.push((await entrar(process.env.CLAVE_ACCESO, '', n)).ficha);
+    const l = await listarAccesos(fichas[0]);
+    assert.deepEqual(l.map((a) => [a.equipo, a.esta]), [['Chrome en Windows', true], ['Navegador en otro equipo', false], ['Chrome en iPhone', false]]);
+    assert.ok(!JSON.stringify(l).includes('huella'));
+    await cerrarAcceso(l[2].id);
+    assert.deepEqual(await Promise.all(fichas.map(sesionValida)), [true, false, true]);
+    await cerrarLosDemas(fichas[0]);
+    assert.deepEqual(await Promise.all(fichas.map(sesionValida)), [true, false, false]);
   },
   async 'detener: conserva lo que ya se leyó'() {
     const id = await nueva();
@@ -355,8 +601,14 @@ const pruebas = {
     assert.ok(!('ficha' in (await entrar('la segunda frase'))) && 'ficha' in (await entrar('la primera frase')));
     const [{ clave }] = await todas("SELECT clave FROM conexiones WHERE nombre = 'acceso'");
     assert.ok(!clave.includes('frase'));
+    const otra = (await entrar('la primera frase')).ficha;
+    assert.match((await cambiarClave('mala', 'la tercera frase', otra)).error, /actual no es correcta/);
+    assert.equal(await cambiarClave('la primera frase', 'la tercera frase', otra), undefined);
+    assert.deepEqual([await sesionValida(otra), await sesionValida(r[0].ficha)], [true, false], 'se cierran las demás');
+    assert.ok('error' in (await entrar('la primera frase')) && 'ficha' in (await entrar('la tercera frase')));
     process.env.CLAVE_ACCESO = 'clave-de-prueba';
-    assert.ok('ficha' in (await entrar('clave-de-prueba')) && 'error' in (await entrar('la primera frase')));
+    assert.ok('ficha' in (await entrar('clave-de-prueba')) && 'error' in (await entrar('la tercera frase')));
+    assert.match((await cambiarClave('clave-de-prueba', 'la cuarta frase')).error, /configuración del servidor/);
     await correr('DELETE FROM intentos');
   },
   async 'sesión: solo entra con la contraseña y se cierra de verdad'() {

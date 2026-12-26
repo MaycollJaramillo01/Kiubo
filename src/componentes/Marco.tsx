@@ -12,7 +12,7 @@ import { Theme } from '@astryxdesign/core/theme';
 import es from '@astryxdesign/core/locales/es-ES.generated.js';
 import {
   AdjustmentsHorizontalIcon, ArrowRightStartOnRectangleIcon, BookOpenIcon, CalendarDaysIcon,
-  ChatBubbleLeftRightIcon, HomeIcon, UsersIcon, ViewColumnsIcon,
+  ChatBubbleLeftRightIcon, HomeIcon, ShieldCheckIcon, UsersIcon, ViewColumnsIcon,
 } from '@heroicons/react/24/outline';
 import { clusterTheme } from '../tema/cluster.js';
 import type { Marco as DatosMarco } from '../lib/tipos.ts';
@@ -24,6 +24,7 @@ const GESTION = [
   { ruta: '/embudo', nombre: 'Embudo', icono: ViewColumnsIcon },
   { ruta: '/calendario', nombre: 'Calendario', icono: CalendarDaysIcon },
 ];
+const CUENTA = { ruta: '/seguridad', nombre: 'Seguridad y datos', icono: ShieldCheckIcon };
 const AGENTE = [
   { ruta: '/agente', nombre: 'Creación', icono: AdjustmentsHorizontalIcon },
   { ruta: '/conocimiento', nombre: 'Conocimiento', icono: BookOpenIcon },
@@ -63,14 +64,17 @@ export function Marco({ marco, children }: { marco: DatosMarco; children: ReactN
           <SideNav
             header={<SideNavHeading heading="Kiubo" icon={<Marca />} headingHref="/" />}
             footer={
-              <SideNavItem
-                label="Salir"
-                icon={ArrowRightStartOnRectangleIcon}
-                onClick={async () => {
-                  await actions.salir({});
-                  location.href = '/entrar';
-                }}
-              />
+              <>
+                {enlace(CUENTA)}
+                <SideNavItem
+                  label="Salir"
+                  icon={ArrowRightStartOnRectangleIcon}
+                  onClick={async () => {
+                    await actions.salir({});
+                    location.href = '/entrar';
+                  }}
+                />
+              </>
             }
           >
             <SideNavSection title="Gestión" isHeaderHidden>{GESTION.map(enlace)}</SideNavSection>

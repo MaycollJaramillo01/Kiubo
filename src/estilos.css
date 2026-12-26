@@ -70,3 +70,9 @@ body { font-family: var(--font-family-body); }
 .jornada { display: grid; grid-template-columns: 9rem minmax(0, 1fr); align-items: center; min-height: 2.5rem; }
 @media (max-width: 599px) { .jornada { grid-template-columns: 1fr; gap: var(--spacing-1); padding-block-end: var(--spacing-2); } }
 .pasos { margin: 0; list-style: decimal; padding-inline-start: var(--spacing-5); display: grid; gap: var(--spacing-1); }
+
+/* Política de datos, códigos de recuperación y código QR */
+.lectura { min-height: 100dvh; background: var(--color-background-surface); padding: var(--spacing-8) var(--spacing-4); }
+.lista { margin: 0; list-style: disc; padding-inline-start: var(--spacing-5); display: grid; gap: var(--spacing-1); }
+.codigos { margin: 0; padding: 0; list-style: none; display: grid; grid-template-columns: repeat(auto-fill, minmax(8.5rem, 1fr)); gap: var(--spacing-2); font-variant-numeric: tabular-nums; font-weight: 600; }
+.qr { display: block; border: 1px solid var(--color-border); border-radius: var(--radius-inner); }

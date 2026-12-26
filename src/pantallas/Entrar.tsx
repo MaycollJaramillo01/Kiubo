@@ -14,6 +14,8 @@ import { MINIMO_CLAVE } from '../lib/tipos.ts';
 export default function Entrar({ estreno }: { estreno: boolean }) {
   const [clave, setClave] = useState('');
   const [otraVez, setOtraVez] = useState('');
+  const [codigo, setCodigo] = useState('');
+  const [pideCodigo, setPideCodigo] = useState(false);
   const [error, setError] = useState<{ aviso: string; repetida?: boolean }>();
   const [enviando, setEnviando] = useState(false);
   const formulario = useRef<HTMLFormElement>(null);
@@ -22,9 +24,11 @@ export default function Entrar({ estreno }: { estreno: boolean }) {
     if (estreno && [...clave].length < MINIMO_CLAVE) return fallar(`Usa ${MINIMO_CLAVE} letras o más. Una frase corta sirve.`);
     if (estreno && clave !== otraVez) return fallar('No es igual a la primera. Escríbela otra vez.', true);
     setEnviando(true);
-    const { error } = await actions[estreno ? 'estrenar' : 'entrar']({ clave }).catch(() => ({ error: { message: 'No hay conexión con el servidor.' } }));
-    if (!error) return void (location.href = '/');
+    const { data, error } = await actions[estreno ? 'estrenar' : 'entrar']({ clave, codigo }).catch(() => ({ data: undefined, error: { message: 'No hay conexión con el servidor.' } }));
+    if (!error && !data?.pideCodigo) return void (location.href = '/');
     setEnviando(false);
+    setCodigo('');
+    if (!error) return setPideCodigo(true);
     fallar(error.message);
   }
   function fallar(aviso: string, repetida = false) {
@@ -46,12 +50,29 @@ export default function Entrar({ estreno }: { estreno: boolean }) {
               <VStack gap={2}>
                 <HStack gap={2} vAlign="center">
                   <Marca lado={28} />
-                  <Heading level={1}>{estreno ? 'Crea tu contraseña' : 'Entrar en Kiubo'}</Heading>
+                  <Heading level={1}>{estreno ? 'Crea tu contraseña' : pideCodigo ? 'Escribe tu código' : 'Entrar en Kiubo'}</Heading>
                 </HStack>
                 {estreno ? <Text color="secondary">Con ella vas a entrar siempre a Kiubo. Guárdala bien: solo la sabes tú.</Text> : null}
               </VStack>
+              {pideCodigo ? (
+                <div className="t-input">
+                  <TextInput
+                    key="codigo"
+                    label="Código de tu celular"
+                    description="Las seis cifras de tu aplicación, o uno de los códigos que guardaste."
+                    autoComplete="one-time-code"
+                    placeholder="123 456"
+                    width="100%"
+                    hasAutoFocus
+                    value={codigo}
+                    onChange={(v) => { setCodigo(v); setError(undefined); }}
+                    status={estado(false)}
+                  />
+                </div>
+              ) : (
               <div className="t-input">
                 <TextInput
+                  key="clave"
                   type="password"
                   label="Contraseña"
                   description={estreno ? `${MINIMO_CLAVE} letras o más. Una frase corta sirve.` : undefined}
@@ -63,12 +84,14 @@ export default function Entrar({ estreno }: { estreno: boolean }) {
                   status={estado(false)}
                 />
               </div>
+              )}
               {estreno ? (
                 <div className="t-input">
                   <TextInput type="password" label="Escríbela otra vez" autoComplete="new-password" width="100%" value={otraVez} onChange={(v) => { setOtraVez(v); setError(undefined); }} status={estado(true)} />
                 </div>
               ) : null}
               <Button label={estreno ? 'Crear y entrar' : 'Entrar'} type="submit" variant="primary" width="100%" isLoading={enviando} />
+              {pideCodigo ? <Button label="Volver a la contraseña" variant="ghost" width="100%" onClick={() => { setPideCodigo(false); setClave(''); setError(undefined); }} /> : null}
             </VStack>
           </form>
         </Card>

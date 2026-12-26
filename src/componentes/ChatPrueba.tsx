@@ -1,15 +1,19 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { flushSync } from 'react-dom';
 import { actions } from 'astro:actions';
 import { Button } from '@astryxdesign/core/Button';
 import { ChatComposer, ChatLayout } from '@astryxdesign/core/Chat';
 import { Heading } from '@astryxdesign/core/Heading';
-import { HStack, Layout, LayoutContent, LayoutHeader } from '@astryxdesign/core/Layout';
+import { HStack, Layout, LayoutContent, LayoutHeader, VStack } from '@astryxdesign/core/Layout';
+import { Link } from '@astryxdesign/core/Link';
+import { Text } from '@astryxdesign/core/Text';
 import type { Autor, Evento, Mensaje } from '../lib/tipos.ts';
 import { aTexto } from '../lib/fechas.ts';
 import { Hilo } from './Hilo.tsx';
 
 // Aquí escribes como si fueras un cliente. La conversación también aparece en Conversaciones.
-export function ChatPrueba({ saludo, hoy }: { saludo: string; hoy: string }) {
+// «aviso»: lo que hay que aceptar antes de escribir. Vacío si no se pide permiso.
+export function ChatPrueba({ saludo, aviso, hoy }: { saludo: string; aviso: string; hoy: string }) {
   const inicio: Mensaje[] = saludo ? [{ id: -1, autor: 'agente', texto: saludo, creado: hoy }] : [];
   const [id, setId] = useState<number | null>(null);
   const [mensajes, setMensajes] = useState(inicio);
@@ -18,6 +22,7 @@ export function ChatPrueba({ saludo, hoy }: { saludo: string; hoy: string }) {
   const [pensando, setPensando] = useState(false);
   const [enPausa, setEnPausa] = useState(false);
   const [error, setError] = useState('');
+  const [acepto, setAcepto] = useState(!aviso);
   const corte = useRef<AbortController | null>(null);
   const siguiente = useRef(-2);
   const actual = useRef<number | null>(null); // evita que llegue tarde la respuesta de una conversación anterior
@@ -70,7 +75,7 @@ export function ChatPrueba({ saludo, hoy }: { saludo: string; hoy: string }) {
       const r = await fetch('/api/chat', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ conversacion, texto }),
+        body: JSON.stringify({ conversacion, texto, permiso: aviso }),
         signal: control.signal,
       });
       if (r.status === 401) return void (location.href = '/entrar');
@@ -93,6 +98,12 @@ export function ChatPrueba({ saludo, hoy }: { saludo: string; hoy: string }) {
     }
   }
 
+  // Al aceptar, el botón desaparece: el foco pasa al campo de escribir.
+  function aceptar() {
+    flushSync(() => setAcepto(true));
+    document.querySelector<HTMLElement>('[contenteditable="true"]')?.focus();
+  }
+
   function reiniciar() {
     corte.current?.abort();
     corte.current = null;
@@ -101,6 +112,7 @@ export function ChatPrueba({ saludo, hoy }: { saludo: string; hoy: string }) {
     setMensajes(inicio);
     setEnPausa(false);
     setError('');
+    setAcepto(!aviso);
   }
 
   return (
@@ -110,7 +122,7 @@ export function ChatPrueba({ saludo, hoy }: { saludo: string; hoy: string }) {
         <LayoutHeader hasDivider>
           <HStack hAlign="between" vAlign="center" gap={2}>
             <Heading level={2}>Chat de prueba</Heading>
-            <Button label="Reiniciar" size="sm" onClick={reiniciar} isDisabled={!id} />
+            <Button label="Reiniciar" size="sm" onClick={reiniciar} isDisabled={!id && acepto === !aviso} />
           </HStack>
         </LayoutHeader>
       }
@@ -119,7 +131,7 @@ export function ChatPrueba({ saludo, hoy }: { saludo: string; hoy: string }) {
           <ChatLayout
             style={{ height: '100%' }}
             density="compact"
-            composer={
+            composer={acepto ? (
               <ChatComposer
                 density="compact"
                 elevation="none"
@@ -132,7 +144,15 @@ export function ChatPrueba({ saludo, hoy }: { saludo: string; hoy: string }) {
                 status={error ? { type: 'error', message: error } : enPausa ? { type: 'warning', message: 'El agente está en pausa. Responde desde Conversaciones.' } : undefined}
                 statusPosition="top"
               />
-            }
+            ) : (
+              <VStack gap={3}>
+                <Text type="supporting">{aviso}</Text>
+                <HStack gap={3} vAlign="center" wrap="wrap">
+                  <Button label="Aceptar y empezar" variant="primary" onClick={aceptar} />
+                  <Link href="/privacidad" target="_blank">Leer la política completa</Link>
+                </HStack>
+              </VStack>
+            )}
           >
             <Hilo mensajes={mensajes} yo="cliente" cliente="Tú, como cliente" hoy={hoy} pensando={pensando} />
           </ChatLayout>

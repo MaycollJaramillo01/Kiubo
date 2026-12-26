@@ -1,0 +1,10 @@
+---
+import Base from '../plantillas/Base.astro';
+import Seguridad from '../pantallas/Seguridad.tsx';
+import { leerCanal } from '../lib/avisos.ts';
+import { ultimaCopia } from '../lib/copia.ts';
+import { marco } from '../lib/marco.ts';
+import { GALLETA, haySegundo, listarAccesos } from '../lib/sesion.ts';
+const [m, segundo, accesos, canal, copia] = await Promise.all([marco('/seguridad'), haySegundo(), listarAccesos(Astro.cookies.get(GALLETA)?.value), leerCanal(), ultimaCopia()]);
+---
+<Base titulo="Seguridad y datos"><Seguridad client:load marco={m} segundo={segundo} accesos={accesos} canal={canal} copia={copia} /></Base>

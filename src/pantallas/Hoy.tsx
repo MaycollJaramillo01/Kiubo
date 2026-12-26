@@ -1,4 +1,7 @@
+import { useState } from 'react';
+import { actions } from 'astro:actions';
 import { Badge } from '@astryxdesign/core/Badge';
+import { Banner } from '@astryxdesign/core/Banner';
 import { Button } from '@astryxdesign/core/Button';
 import { Card } from '@astryxdesign/core/Card';
 import { Grid } from '@astryxdesign/core/Grid';
@@ -8,10 +11,10 @@ import { Link } from '@astryxdesign/core/Link';
 import { List, ListItem } from '@astryxdesign/core/List';
 import { StatusDot } from '@astryxdesign/core/StatusDot';
 import { Text } from '@astryxdesign/core/Text';
-import { contar, dinero } from '../componentes/Ficha.tsx';
+import { contar, dinero, useEnvio } from '../componentes/Ficha.tsx';
 import { Marco, Pantalla } from '../componentes/Marco.tsx';
 import { cuando, dia, fechaLarga, hora } from '../lib/fechas.ts';
-import type { Cita, Conversacion, Marco as DatosMarco } from '../lib/tipos.ts';
+import type { Cita, Conversacion, Falla, Marco as DatosMarco } from '../lib/tipos.ts';
 
 interface Props {
   marco: DatosMarco;
@@ -19,9 +22,38 @@ interface Props {
   citas: Cita[];
   etapas: { id: string; nombre: string; cuantas: number; valor: number }[];
   pasos: { titulo: string; detalle: string; ruta?: string; hecho: boolean }[];
+  fallas: Falla[]; // la más reciente primero
+  tope: number | null; // el de respuestas al día, si ya se alcanzó
+  pideCopia: boolean;
 }
 
-export default function Hoy({ marco, esperan, citas, etapas, pasos }: Props) {
+// Lo que necesita que el dueño haga algo ya.
+function Urgente({ marco, fallas, tope, pideCopia }: Pick<Props, 'marco' | 'fallas' | 'tope' | 'pideCopia'>) {
+  const [vistas, setVistas] = useState(false);
+  const { enviar, enviando } = useEnvio();
+  const [f] = fallas;
+  return (
+    <>
+      {f && !vistas ? (
+        <Banner
+          status="error"
+          title={fallas.length > 1 ? `El agente no pudo contestar ${fallas.length} veces` : 'El agente no pudo contestar a un cliente'}
+          description={`${f.texto} Última vez: ${dia(f.momento) === dia(marco.hoy) ? 'hoy' : cuando(f.momento, marco.hoy)}, ${hora(f.momento)}`}
+          endContent={
+            <HStack gap={2} wrap="wrap">
+              <Button size="sm" label="Ver la conversación" href={`/conversaciones?id=${f.conversacion}`} />
+              <Button size="sm" label="Ya lo revisé" isLoading={enviando} onClick={async () => { if ((await enviar(actions.avisos.revisado, {})).bien) setVistas(true); }} />
+            </HStack>
+          }
+        />
+      ) : null}
+      {tope ? <Banner status="warning" title={`El agente se detuvo por hoy: llegó a ${tope} respuestas`} description="Las conversaciones nuevas pasan a ti. Mañana vuelve a contestar." endContent={<Button size="sm" label="Cambiar el tope" href="/agente?parte=permiso" />} /> : null}
+      {pideCopia ? <Banner status="info" title="Toca guardar una copia de tus datos" description="Hace más de una semana que no descargas una." endContent={<Button size="sm" label="Ir a las copias" href="/seguridad" />} /> : null}
+    </>
+  );
+}
+
+export default function Hoy({ marco, esperan, citas, etapas, pasos, ...urgente }: Props) {
   const { hoy, moneda } = marco;
   const porConfirmar = citas.filter((c) => c.estado === 'pendiente').length;
   const hechos = pasos.filter((p) => p.hecho).length;
@@ -45,6 +77,7 @@ export default function Hoy({ marco, esperan, citas, etapas, pasos }: Props) {
         }
       >
         <VStack gap={6}>
+          <Urgente marco={marco} {...urgente} />
           {hechos < pasos.length ? (
             <Card padding={5}>
               <VStack gap={3}>
@@ -57,7 +90,7 @@ export default function Hoy({ marco, esperan, citas, etapas, pasos }: Props) {
                     <ListItem
                       key={p.titulo}
                       startContent={<StatusDot variant={p.hecho ? 'success' : 'neutral'} label={p.hecho ? 'Listo' : 'Pendiente'} />}
-                      label={p.titulo}
+                      label={<Text>{p.titulo}</Text>}
                       description={<Text type="supporting" color="secondary">{p.detalle}</Text>}
                       endContent={p.hecho ? <Text type="supporting" color="secondary">Listo</Text> : p.ruta ? <Button size="sm" label="Completar" href={p.ruta} /> : undefined}
                     />

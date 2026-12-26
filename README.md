@@ -11,7 +11,7 @@ Necesitas Node 24 o más nuevo.
 1. Copia `.env.example` como `.env`.
 2. Ejecuta `npm install` la primera vez y luego `npm run dev`.
 3. Entra en <http://localhost:4321>. La primera vez te pide crear tu contraseña.
-4. Crea una clave en <https://build.nvidia.com> y pégala en la plataforma: **Creación**, parte **Conexión**. También vale en `.env`, en `NVIDIA_API_KEY`; si están las dos, manda la de la pantalla.
+4. En **Creación**, parte **Conexión**, elige el modelo de IA y pega su clave. Para probar sin pagar sirve la de NVIDIA (<https://build.nvidia.com>). También vale en `.env`, en `NVIDIA_API_KEY`; si están las dos, manda la de la pantalla.
 
 Si cambias `.env`, detén la plataforma y vuelve a iniciarla.
 
@@ -26,9 +26,20 @@ Vercel borra los archivos después de cada uso, así que allí los datos se guar
    - `MONEDA`: `COP`
 4. En **Deployments**, vuelve a publicar para que tome las variables.
 5. Abre la página enseguida y **crea tu contraseña**: mientras no exista, puede crearla cualquiera que llegue.
-6. Pega tu clave de NVIDIA en **Creación**, parte **Conexión**.
+6. Elige el modelo de IA y pega su clave en **Creación**, parte **Conexión**.
 
-Si olvidas la contraseña, añade la variable `CLAVE_ACCESO` con una nueva y vuelve a publicar: esa manda sobre la que creaste.
+### Antes del primer cliente real
+
+- [ ] Cambia el modelo a Claude o GPT, con saldo. El de NVIDIA es solo para probar.
+- [ ] Pon un tope de gasto al mes en la página de quien te da el modelo.
+- [ ] Completa quién responde por los datos en **Creación**, parte **Permiso y límites**, y pide a un abogado que revise el texto.
+- [ ] Activa el segundo paso para entrar y los avisos al celular en **Seguridad y datos**.
+- [ ] Pasa a Vercel Pro: el plan gratuito no permite uso comercial.
+
+### Si no puedes entrar
+
+- **Olvidaste la contraseña:** añade la variable `CLAVE_ACCESO` con una nueva y vuelve a publicar. Esa manda sobre la que creaste.
+- **Perdiste el celular del segundo paso:** entra con uno de los códigos que guardaste. Si no los tienes, añade la variable `SIN_SEGUNDO_PASO` con el valor `1`, vuelve a publicar, entra y quita el segundo paso. Después borra la variable.
 
 Cada vez que subas cambios a `main`, Vercel publica la versión nueva. La base de tu computadora y la de internet son distintas: lo que escribas en una no aparece en la otra.
 
@@ -36,7 +47,9 @@ También funciona en cualquier servidor con Node 24, disco permanente y HTTPS: `
 
 ## Copia de seguridad
 
-En tu computadora, todo está en `datos/plataforma.db`. Detén la plataforma y copia la carpeta `datos`. En Vercel, las copias se hacen desde el panel de Turso. Cualquiera de las dos puede incluir tu clave de NVIDIA: no las compartas.
+En **Seguridad y datos** puedes descargar todo en un archivo, o los contactos, las conversaciones y las citas para Excel. No trae claves ni contraseñas, pero sí datos personales de tus clientes: guárdala en un lugar seguro. **Hoy** te lo recuerda cada semana.
+
+El archivo sirve para no perder la información; todavía no hay un botón para volver a cargarlo. Para recuperar la base entera, en Vercel usa las copias del panel de Turso, y en tu computadora copia la carpeta `datos` con la plataforma detenida. Esas dos sí incluyen tus claves: no las compartas.
 
 ## Comandos
 
@@ -45,9 +58,9 @@ En tu computadora, todo está en `datos/plataforma.db`. Detén la plataforma y c
 | `npm run dev` | Trabajar en tu computadora |
 | `npm run build` | Revisar y preparar la versión para publicar |
 | `npm start` | Iniciar la versión preparada |
-| `npm run pruebas` | Comprobar agente, citas, conocimiento y acceso sin gastar solicitudes de NVIDIA |
+| `npm run pruebas` | Comprobar agente, citas, permisos, límites, copias y acceso sin gastar en el modelo de IA |
 | `npm run tema` | Aplicar cambios de color o letra hechos en `src/tema/origen/cluster.ts` |
 
 ## Cambiar de modelo
 
-Escribe otro nombre en `NVIDIA_MODEL`. El que viene puesto es rápido y sirve para preguntas básicas.
+En **Creación**, parte **Conexión**: Claude Haiku 5.5, GPT-6 Luna o Nemotron de NVIDIA. Cada uno guarda su clave, así que puedes ir y volver. Los nombres exactos están en `src/lib/modelo.ts`; el de NVIDIA también se cambia con `NVIDIA_MODEL`.

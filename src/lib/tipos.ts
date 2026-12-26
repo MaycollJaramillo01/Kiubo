@@ -127,6 +127,26 @@ export interface Agente {
   horario: (Franja | null)[]; // siete días, del domingo (0) al sábado (6)
   cuando_pasa: string;
   mensaje_pasa: string;
+  pide_permiso: boolean;
+  responsable: string; // quién responde por los datos de los clientes
+  direccion: string;
+  correo_datos: string;
+  telefono_datos: string;
+  politica_desde: string; // lo pone el servidor cuando cambia algo de lo anterior
+  tope_persona: number; // respuestas al día
+  tope_dia: number;
+}
+export interface Falla {
+  id: number;
+  momento: string;
+  conversacion: number;
+  texto: string;
+}
+export interface Acceso {
+  id: number;
+  abierta: string;
+  equipo: string;
+  esta: boolean; // es la sesión de quien mira la lista
 }
 export interface Franja {
   desde: string; // 08:00
@@ -142,11 +162,19 @@ export const AJUSTES = {
   horario: [null, laborable, laborable, laborable, laborable, laborable, null],
   cuando_pasa: 'Pide hablar con una persona.\nEstá molesto o tiene un reclamo.\nNecesita un dato que no está en Conocimiento para decidirse.',
   mensaje_pasa: 'Te paso con alguien del equipo. Te escribe por aquí en cuanto pueda.',
+  pide_permiso: true, responsable: '', direccion: '', correo_datos: '', telefono_datos: '', politica_desde: '',
+  tope_persona: 30, tope_dia: 500,
 } satisfies Partial<Agente>;
+// Lo que redacta las respuestas. Para añadir otro: una línea aquí y su forma de pedir en modelo.ts.
+export const MODELOS = [
+  { value: 'claude', label: 'Claude Haiku 5.5', de: 'Claude', detalle: 'Para clientes reales. Cuesta cerca de 1 dólar por cada mil respuestas.', web: 'https://platform.claude.com', sitio: 'platform.claude.com', pista: 'sk-ant-…', pago: true },
+  { value: 'openai', label: 'GPT-6 Luna', de: 'OpenAI', detalle: 'Para clientes reales. Cuesta cerca de 1 dólar por cada mil respuestas.', web: 'https://platform.openai.com/api-keys', sitio: 'platform.openai.com', pista: 'sk-…', pago: true },
+  { value: 'nvidia', label: 'Nemotron, de NVIDIA', de: 'NVIDIA', detalle: 'Gratis y solo para probar: sus condiciones no permiten atender clientes.', web: 'https://build.nvidia.com', sitio: 'build.nvidia.com', pista: 'nvapi-…', pago: false },
+] as const;
+export type Proveedor = (typeof MODELOS)[number]['value'];
 export interface Conexion {
-  origen: 'pantalla' | 'archivo' | null;
-  fin: string; // las cuatro últimas letras: la clave completa nunca sale del servidor
-  modelo: string;
+  enUso: Proveedor;
+  claves: Record<Proveedor, { origen: 'pantalla' | 'archivo' | null; fin: string }>; // «fin»: las cuatro últimas letras. La clave completa nunca sale del servidor
 }
 // Lo que el servidor va enviando mientras el agente responde.
 export type Evento =

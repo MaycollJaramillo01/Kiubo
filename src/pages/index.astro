@@ -1,29 +1,33 @@
 ---
 import Base from '../plantillas/Base.astro';
 import Hoy from '../pantallas/Hoy.tsx';
-import { leerAgente, listarCitas, listarConversaciones, listarEnEspera, listarOportunidades } from '../lib/datos.ts';
+import { leerAgente, listarCitas, listarConversaciones, listarEnEspera, listarOportunidades, respuestasDeHoy } from '../lib/datos.ts';
 import { listarArticulos } from '../lib/conocimiento.ts';
+import { listarFallas } from '../lib/avisos.ts';
+import { ultimaCopia } from '../lib/copia.ts';
 import { sumarDias } from '../lib/fechas.ts';
+import { faltaEnElAviso } from '../lib/permiso.ts';
 import { marco } from '../lib/marco.ts';
-import { hayClave } from '../lib/nvidia.ts';
+import { hayClave } from '../lib/modelo.ts';
 import { ETAPAS } from '../lib/tipos.ts';
 
 const m = await marco('/');
-const [agente, oportunidades, articulos, conversaciones, esperan, citas, conectado] = await Promise.all([
-  leerAgente(), listarOportunidades(), listarArticulos(), listarConversaciones(), listarEnEspera(), listarCitas(m.hoy, sumarDias(m.hoy, 7)), hayClave(),
+const [agente, oportunidades, articulos, conversaciones, esperan, citas, conectado, fallas, copia, { dia }] = await Promise.all([
+  leerAgente(), listarOportunidades(), listarArticulos(), listarConversaciones(), listarEnEspera(), listarCitas(m.hoy, sumarDias(m.hoy, 7)), hayClave(), listarFallas(), ultimaCopia(), respuestasDeHoy(0),
 ]);
 const etapas = ETAPAS.map((e) => {
   const suyas = oportunidades.filter((o) => o.etapa === e.id);
   return { ...e, cuantas: suyas.length, valor: suyas.reduce((s, o) => s + o.valor, 0) };
 });
 const pasos = [
-  { titulo: 'Conecta NVIDIA', detalle: 'Pega tu clave. Se comprueba al momento.', ruta: '/agente?parte=conexion', hecho: conectado },
+  { titulo: 'Conecta la IA que contesta', detalle: 'Elige el modelo y pega su clave. Se comprueba al momento.', ruta: '/agente?parte=conexion', hecho: conectado },
   { titulo: 'Cuéntale qué hace tu negocio', detalle: 'Qué vendes, a quién y dónde.', ruta: '/agente', hecho: !!agente.negocio },
   { titulo: 'Dale un guion', detalle: 'Elige tu tipo de negocio y se rellena solo.', ruta: '/agente', hecho: agente.pasos.length > 0 },
   { titulo: 'Enséñale lo que más te preguntan', detalle: 'Precios, horarios y ubicación en Conocimiento.', ruta: '/conocimiento', hecho: articulos.some((a) => a.activo) },
+  { titulo: 'Completa el aviso de datos', detalle: 'Quién responde por los datos de tus clientes. Lo pide la ley.', ruta: '/agente?parte=permiso', hecho: !agente.pide_permiso || !faltaEnElAviso(agente).length },
   { titulo: 'Habla con él', detalle: 'Escríbele como lo haría un cliente.', ruta: '/agente', hecho: conversaciones.length > 0 },
 ];
 ---
 <Base titulo="Hoy">
-  <Hoy client:load marco={m} esperan={esperan} citas={citas} etapas={etapas} pasos={pasos} />
+  <Hoy client:load marco={m} esperan={esperan} citas={citas} etapas={etapas} pasos={pasos} fallas={fallas} tope={dia >= agente.tope_dia ? agente.tope_dia : null} pideCopia={[copia, conversaciones.at(-1)?.actualizada ?? m.hoy].every((f) => f < sumarDias(m.hoy, -7))} />
 </Base>

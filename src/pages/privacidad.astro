@@ -1,0 +1,7 @@
+---
+import Base from '../plantillas/Base.astro';
+import Privacidad from '../pantallas/Privacidad.tsx';
+import { leerAgente } from '../lib/datos.ts';
+const a = await leerAgente();
+---
+<Base titulo="Cómo cuidamos tus datos"><Privacidad {a} /></Base>

@@ -24,6 +24,7 @@ export function useAvisoAlSalir(pendiente: boolean) {
 }
 
 // Envía una acción al servidor y reparte los errores: los de un campo van al campo, el resto a un aviso.
+// «campo»: junto a cuál se muestra lo que responda el servidor, cuando la acción es de un solo dato.
 export function useEnvio() {
   const avisar = useToast();
   const [errores, setErrores] = useState<Record<string, { aviso: string; valor: unknown }>>({});
@@ -34,7 +35,7 @@ export function useEnvio() {
     if (Object.keys(errores).length) document.querySelector<HTMLElement>('[aria-invalid="true"]')?.focus();
   }, [errores]);
 
-  async function enviar<D extends object, T>(accion: (datos: D) => Promise<{ data: T | undefined; error: ActionError | undefined }>, datos: D, aviso?: string) {
+  async function enviar<D extends object, T>(accion: (datos: D) => Promise<{ data: T | undefined; error: ActionError | undefined }>, datos: D, aviso?: string, campo?: string) {
     setEnviando(true);
     setErrores({});
     const { data, error } = await accion(datos).catch(() => ({ data: undefined, error: { code: 'RED', message: 'No hay conexión con el servidor. No se guardó nada.' } as unknown as ActionError }));
@@ -46,6 +47,7 @@ export function useEnvio() {
     if (error) {
       if (isInputError(error))
         setErrores(Object.fromEntries(Object.entries(error.fields).map(([campo, e]) => [campo, { aviso: String((e as string[])?.[0] ?? 'Revisa este dato'), valor: (datos as Record<string, unknown>)[campo] }])));
+      else if (campo && error.code === 'BAD_REQUEST') setErrores({ [campo]: { aviso: error.message, valor: (datos as Record<string, unknown>)[campo] } });
       else avisar({ type: 'error', body: error.message });
       return { bien: false as const, campos: isInputError(error) ? Object.keys(error.fields) : [] };
     }

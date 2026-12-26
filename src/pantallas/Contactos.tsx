@@ -1,7 +1,9 @@
 import { useMemo, useState } from 'react';
 import { actions } from 'astro:actions';
+import { AlertDialog } from '@astryxdesign/core/AlertDialog';
 import { Button } from '@astryxdesign/core/Button';
 import { EmptyState } from '@astryxdesign/core/EmptyState';
+import { Heading } from '@astryxdesign/core/Heading';
 import { HStack, VStack } from '@astryxdesign/core/Layout';
 import { Link } from '@astryxdesign/core/Link';
 import { List, ListItem } from '@astryxdesign/core/List';
@@ -30,6 +32,7 @@ function Contenido({ inicial, abrir }: { inicial: Contacto[]; abrir: number | nu
   const [b, setB] = useState<Borrador | null>(() => inicial.find((c) => c.id === abrir) ?? null);
   const [busca, setBusca] = useState('');
   const [etiqueta, setEtiqueta] = useState<string | null>(null);
+  const [borrandoTodo, setBorrandoTodo] = useState(false);
   const { enviar, estado, enviando } = useEnvio();
 
   const etiquetas = useMemo(() => [...new Set(contactos.flatMap((c) => c.etiquetas))].sort((x, y) => x.localeCompare(y, 'es')), [contactos]);
@@ -47,8 +50,9 @@ function Contenido({ inicial, abrir }: { inicial: Contacto[]; abrir: number | nu
     setContactos((l) => [...l.filter((c) => c.id !== r.dato.id), r.dato].sort((x, y) => x.nombre.localeCompare(y.nombre, 'es')));
     setB(null);
   }
-  async function eliminar() {
-    if (!(await enviar(actions.contactos.borrar, { id: b!.id! }, 'Contacto eliminado.')).bien) return;
+  async function eliminar(todo = false) {
+    setBorrandoTodo(false);
+    if (!(await enviar(todo ? actions.contactos.borrarTodo : actions.contactos.borrar, { id: b!.id! }, todo ? 'Se borró todo lo de esa persona.' : 'Contacto eliminado.')).bien) return;
     setContactos((l) => l.filter((c) => c.id !== b!.id));
     setB(null);
   }
@@ -112,7 +116,7 @@ function Contenido({ inicial, abrir }: { inicial: Contacto[]; abrir: number | nu
           cerrar={() => setB(null)}
           enviando={enviando}
           guardar={guardar}
-          eliminar={b.id ? eliminar : undefined}
+          eliminar={b.id ? () => void eliminar() : undefined}
           avisoEliminar="Sus conversaciones, oportunidades y citas se conservan, pero sin nombre. No se puede deshacer."
         >
           <TextInput label="Nombre" width="100%" value={b.nombre} onChange={(nombre) => setB({ ...b, nombre })} status={estado('nombre', b.nombre)} />
@@ -131,7 +135,25 @@ function Contenido({ inicial, abrir }: { inicial: Contacto[]; abrir: number | nu
             status={estado('etiquetas', b.etiquetas)}
           />
           <TextArea label="Notas" isOptional rows={4} width="100%" value={b.notas} onChange={(notas) => setB({ ...b, notas })} status={estado('notas', b.notas)} />
+          {b.id ? (
+            <VStack gap={2}>
+              <Heading level={3}>Si te pide borrar sus datos</Heading>
+              <Text color="secondary">Borra la ficha y también sus conversaciones, citas y oportunidades.</Text>
+              <HStack><Button label="Borrar todo lo de esta persona" onClick={() => setBorrandoTodo(true)} /></HStack>
+            </VStack>
+          ) : null}
         </Ficha>
+      ) : null}
+      {b ? (
+        <AlertDialog
+          isOpen={borrandoTodo}
+          onOpenChange={setBorrandoTodo}
+          title={`¿Borrar todo lo de ${b.nombre}?`}
+          description="Se van su ficha, sus conversaciones, sus citas y sus oportunidades. No se puede deshacer."
+          actionLabel="Borrar todo"
+          cancelLabel="Cancelar"
+          onAction={() => void eliminar(true)}
+        />
       ) : null}
     </Pantalla>
   );
