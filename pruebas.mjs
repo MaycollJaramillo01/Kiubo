@@ -78,16 +78,30 @@ const pruebas = {
     assert.equal(lunesDe('2026-12-27'), '2026-12-21');
     assert.equal(sumarDias('2026-12-31', 1), '2027-01-01');
   },
-  async 'conocimiento: pequeño entra completo, grande busca lo relevante'() {
+  async 'conocimiento: pequeño entra completo, mediano además destaca lo que se parece, grande busca'() {
     const a = await guardarArticulo({ titulo: 'Horario', contenido: 'Abrimos de 8 a 5.', activo: true });
     await guardarArticulo({ titulo: 'Borrador', contenido: 'No publicar', activo: false });
     assert.deepEqual((await buscarConocimiento('hola')).map((t) => t.titulo), ['Horario']);
-    const b = await guardarArticulo({ titulo: 'Relleno', contenido: Array(400).fill('Texto sin relación alguna con la consulta.').join('\n\n'), activo: true });
+    const b = await guardarArticulo({ titulo: 'Relleno', contenido: Array(300).fill('Texto sin relación alguna con la consulta.').join('\n\n'), activo: true });
     const c = await guardarArticulo({ titulo: 'Envíos', contenido: 'El envío a La Ceiba tarda dos días.', activo: true });
+    assert.deepEqual((await buscarConocimiento('¿cuánto tardan los envios?')).map((t) => t.titulo), ['Horario', 'Relleno', 'Envíos', 'Envíos']); // todo, y lo que se parece otra vez
+    const e = await guardarArticulo({ titulo: 'Más relleno', contenido: Array(500).fill('Texto sin relación alguna con la consulta.').join('\n\n'), activo: true });
     assert.equal((await buscarConocimiento('¿cuánto tardan los envios?'))[0].titulo, 'Envíos');
     assert.deepEqual(await buscarConocimiento('") OR * NEAR('), []);
+    await borrarArticulo(e.id);
     assert.ok(trocear('x'.repeat(5000)).every((t) => t.length <= 800));
+    // Una lista larga nunca separa un servicio de su precio, aunque vayan en renglones distintos.
+    const lista = Array.from({ length: 120 }, (_, i) => `Servicio número ${i}\n$${i}.000`).join('\n');
+    for (let i = 0; i < 120; i++) assert.ok(trocear(lista).some((t) => t.includes(`Servicio número ${i}\n$${i}.000`)), `servicio ${i}`);
     await borrarArticulo(b.id);
+    // Lo escrito a mano va siempre, aunque se haya traído un documento enorme y la pregunta no se le parezca.
+    const d = await guardarArticulo({ titulo: 'Manual', contenido: `${'Relleno del documento.\n'.repeat(1500)}El parqueadero cuesta $4.000 la hora.`, activo: true, origen: 'Manual.pdf' });
+    assert.equal(d.origen, 'Manual.pdf');
+    const halla = await buscarConocimiento('¿tienen parqueadero?');
+    assert.deepEqual(halla.slice(0, 2).map((t) => t.titulo), ['Horario', 'Envíos']);
+    assert.match(halla[2].texto, /\$4\.000/);
+    assert.deepEqual((await buscarConocimiento('??')).map((t) => t.titulo), ['Horario', 'Envíos']);
+    await borrarArticulo(d.id);
     await borrarArticulo(c.id);
     assert.match(await instrucciones(await datos.leerAgente(), 'hola'), /Abrimos de 8 a 5/);
     await borrarArticulo(a.id);

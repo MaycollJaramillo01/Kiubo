@@ -10,7 +10,7 @@ Los módulos 1 a 11 ya funcionan. Los del 12 en adelante son el plan para seguir
 |---|---|---|---|
 | 1 | Acceso | Una contraseña abre la plataforma. Se crea en pantalla la primera vez y se puede mostrar mientras se escribe. Puede pedir además un código del celular. La sesión dura 30 días. Tras 10 fallos hay que esperar 15 minutos. | `/entrar` |
 | 2 | Creación del agente | Siete partes, explicadas abajo. Se puede empezar con un ejemplo de siete tipos de negocio. | `/agente` |
-| 3 | Conocimiento | Cinco preguntas sencillas que se responden ahí mismo (precios, horario, ubicación, pagos y cambios) y los temas que quieras añadir. También trae texto de un archivo `.txt` o `.md`. | `/conocimiento` |
+| 3 | Conocimiento | Cinco preguntas sencillas que se responden ahí mismo (precios, horario, ubicación, pagos y cambios) y los temas que quieras añadir. También lee tu PDF, tu Word y tu página web, y lo revisas antes de guardarlo. Traer lo mismo otra vez lo pone al día. No lee fotos ni escaneos. | `/conocimiento` |
 | 4 | Chat de prueba | Le escribes como cliente y responde por partes. Antes muestra el aviso de datos, igual que lo verá el cliente. | `/agente`, a la derecha |
 | 5 | Conversaciones | Todo lo que se habló. Puedes tomar una conversación, contestar tú y elegir cuándo vuelve el agente. | `/conversaciones` |
 | 6 | Contactos | Crear, editar, buscar, etiquetas y notas. Si alguien pide borrar sus datos, se borra todo lo suyo de una vez. | `/contactos` |
@@ -58,7 +58,7 @@ El agente solo hace los pasos 2, 3 y 4 si los tienes encendidos en Creación.
 |---|---|---|
 | Acceso | `src/pantallas/Entrar.tsx` | `src/lib/sesion.ts`, `src/middleware.ts` |
 | Creación del agente | `src/pantallas/Creacion.tsx`, `src/componentes/Filas.tsx` | `src/lib/agente.ts`, `src/lib/horario.ts`, `src/lib/ejemplos.ts` |
-| Conocimiento | `src/pantallas/Conocimiento.tsx` | `src/lib/conocimiento.ts` |
+| Conocimiento | `src/pantallas/Conocimiento.tsx`, `src/componentes/TraerPagina.tsx`, `src/lib/leer.ts` | `src/lib/conocimiento.ts`, `src/lib/pagina.ts` |
 | Chat de prueba y chat del cliente | `src/componentes/Charla.tsx`, `src/pantallas/Visita.tsx` | `src/pages/api/chat.ts`, `src/lib/modelo.ts`, `src/lib/permiso.ts` |
 | Chat para tu página | `src/pantallas/Web.tsx`, `src/web/burbuja.js` | `src/pages/burbuja.js.ts`, `src/pages/chat.astro`, `src/lib/web.ts` |
 | Seguridad y datos | `src/pantallas/Seguridad.tsx` | `src/lib/sesion.ts`, `src/lib/avisos.ts`, `src/lib/copia.ts` |
@@ -73,8 +73,7 @@ Todo lo que guarda una pantalla pasa por `src/actions/index.ts`, que revisa los 
 |---|---|---|---|
 | 12 | WhatsApp | El agente responde en tu número. | Cuenta de Meta Business y un número |
 | 13 | Google Calendar | Las citas se ven en los dos lados. | Cuenta de Google |
-| 14 | Conocimiento desde PDF y páginas web | Subir documentos y leer enlaces. | Tus documentos |
-| 15 | Automatizaciones | Recordar una cita, retomar a quien no respondió. | Decidir las reglas |
-| 16 | Equipo y varios negocios | Usuarios con permisos y una cuenta por negocio, como en Go High Level. | Hacerlo cuando haya un segundo usuario |
+| 14 | Automatizaciones | Recordar una cita, retomar a quien no respondió. | Decidir las reglas |
+| 15 | Equipo y varios negocios | Usuarios con permisos y una cuenta por negocio, como en Go High Level. | Hacerlo cuando haya un segundo usuario |
 
 **Antes de atender clientes reales:** completa la lista «Antes del primer cliente real» del [README](README.md).

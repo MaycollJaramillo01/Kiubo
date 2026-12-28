@@ -104,6 +104,7 @@ body { font-family: var(--font-family-body); }
 
 /* Conocimiento: las cajas crecen con lo que se escribe. */
 .escribir textarea { field-sizing: content; min-height: 5.5rem; max-height: 60vh; }
+.escribir .traido textarea { max-height: 18rem; }
 
 /* Creación: filas que se añaden y quitan, y el horario de cada día */
 .fila { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: var(--spacing-2); align-items: start; }

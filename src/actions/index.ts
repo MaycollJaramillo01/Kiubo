@@ -6,6 +6,7 @@ import { hora, normalizar } from '../lib/fechas.ts';
 import { activarSegundo, cambiarClave, cerrarAcceso, cerrarLosDemas, DURACION, entrar, estrenar, GALLETA, listarAccesos, prepararSegundo, quitarSegundo, salir } from '../lib/sesion.ts';
 import { activarAvisos, olvidarFallas, probarAviso } from '../lib/avisos.ts';
 import { conexion, elegirModelo, guardarClave, problemaConLaClave } from '../lib/modelo.ts';
+import { leerPagina } from '../lib/pagina.ts';
 import { ATIENDE, ETAPAS, LARGOS, MINIMO_CLAVE, MODELOS, MOMENTOS, OBJETIVOS, PIDE, TONOS, TRATOS } from '../lib/tipos.ts';
 
 const id = z.number().int().positive();
@@ -137,9 +138,11 @@ export const server = {
         titulo: requerido(160, 'Escribe un título'),
         contenido: requerido(200_000, 'Escribe el contenido'),
         activo: z.boolean(),
+        origen: texto(2000).optional(),
       }),
       handler: async (a) => existe(await guardarArticulo(a)),
     }),
+    leerPagina: defineAction({ input: z.object({ url: requerido(2000, 'Escribe la dirección de tu página') }), handler: async ({ url }) => sinError(await leerPagina(url)) }),
     borrar: borrar(borrarArticulo),
   },
 

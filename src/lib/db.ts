@@ -144,10 +144,10 @@ export const correr = async (...orden: Orden) => void (await motor([orden]));
 export const insertar = async (...orden: Orden) => (await motor([orden]))[0].id;
 
 // Columnas que llegaron después. A una base que ya existe hay que añadírselas.
-const tiene = await todas<{ name: string }>("SELECT name FROM pragma_table_info('conversaciones')");
-for (const [columna, tipo] of [['canal', "TEXT NOT NULL DEFAULT 'prueba'"], ['huella', 'TEXT'], ['vuelve', "TEXT NOT NULL DEFAULT ''"]])
-  if (!tiene.some((c) => c.name === columna))
-    await correr(`ALTER TABLE conversaciones ADD COLUMN ${columna} ${tipo}`).catch((error) => {
+const tiene = await todas<{ tabla: string; name: string }>("SELECT 'conversaciones' AS tabla, name FROM pragma_table_info('conversaciones') UNION ALL SELECT 'articulos', name FROM pragma_table_info('articulos')");
+for (const [tabla, columna, tipo] of [['conversaciones', 'canal', "TEXT NOT NULL DEFAULT 'prueba'"], ['conversaciones', 'huella', 'TEXT'], ['conversaciones', 'vuelve', "TEXT NOT NULL DEFAULT ''"], ['articulos', 'origen', "TEXT NOT NULL DEFAULT ''"]])
+  if (!tiene.some((c) => c.tabla === tabla && c.name === columna))
+    await correr(`ALTER TABLE ${tabla} ADD COLUMN ${columna} ${tipo}`).catch((error) => {
       if (!/duplicate column/i.test(String(error))) throw error; // otro arranque la añadió al mismo tiempo
     });
 await correr('CREATE UNIQUE INDEX IF NOT EXISTS conversaciones_por_huella ON conversaciones(huella)');

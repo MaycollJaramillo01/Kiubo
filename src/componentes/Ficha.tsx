@@ -67,7 +67,7 @@ export function useEnvio() {
   return { enviar, estado, enviando };
 }
 
-export function Ficha({ titulo, cerrar, guardar, enviando, eliminar, avisoEliminar, ancho = 520, children }: {
+export function Ficha({ titulo, cerrar, guardar, enviando, eliminar, avisoEliminar, ancho = 520, accion = 'Guardar', children }: {
   titulo: string;
   cerrar: () => void;
   guardar: () => void;
@@ -75,6 +75,7 @@ export function Ficha({ titulo, cerrar, guardar, enviando, eliminar, avisoElimin
   eliminar?: () => void;
   avisoEliminar?: string;
   ancho?: number;
+  accion?: string;
   children: ReactNode;
 }) {
   const [confirmar, setConfirmar] = useState(false);
@@ -96,7 +97,7 @@ export function Ficha({ titulo, cerrar, guardar, enviando, eliminar, avisoElimin
                 {eliminar ? <Button label="Eliminar" variant="ghost" onClick={() => setConfirmar(true)} /> : <span />}
                 <HStack gap={2}>
                   <Button label="Cancelar" onClick={cerrar} />
-                  <Button label="Guardar" variant="primary" type="submit" form="ficha" isLoading={enviando} />
+                  <Button label={accion} variant="primary" type="submit" form="ficha" isLoading={enviando} />
                 </HStack>
               </HStack>
             </LayoutFooter>

@@ -54,8 +54,8 @@ export const PAUSAS = [[0, 'Cuando yo lo active'], [1, 'En 1 hora'], [4, 'En 4 h
 export const NO_ESCRIBIR = 'no escribir'; // etiqueta de quien pidió que no le escriban más
 type Uno<T extends readonly { value: string }[]> = T[number]['value'];
 
-// Hasta este tamaño el agente lee toda la base en cada respuesta. Si crece más, busca lo relevante.
-export const LIMITE_CONOCIMIENTO = 12_000;
+// Hasta este tamaño el agente lee todo lo que sabe en cada respuesta (unas 12 páginas). Si crece más, busca lo que se parece a la pregunta.
+export const LIMITE_CONOCIMIENTO = 30_000;
 
 export type Modo = 'agente' | 'persona';
 export type Autor = 'cliente' | 'agente' | 'persona' | 'sistema';
@@ -110,6 +110,7 @@ export interface Articulo {
   titulo: string;
   contenido: string;
   activo: boolean;
+  origen: string; // el archivo o la página de donde vino; vacío si se escribió a mano
   actualizado: string;
 }
 export interface Agente {
