@@ -44,6 +44,15 @@ Vercel borra los archivos después de cada uso, así que allí los datos se guar
 
 Si cambias el color o el texto, se actualiza solo en unos minutos. Si tu sitio limita qué código puede cargar (CSP), permite la dirección de tu Kiubo en `script-src` y `frame-src`.
 
+### Recordar las citas por correo
+
+1. En **Recordatorios**, conecta el correo de tu negocio. Con Gmail se usa una «contraseña de aplicación»: son 16 letras que da Google y la pantalla explica cómo sacarlas. Mejor una cuenta que sea solo del negocio.
+2. Escribe el nombre de tu negocio y dónde es la cita, envíate una prueba, enciende los recordatorios y guarda.
+
+Salen solos una vez al día, entre las 7 y las 8 de la mañana en Colombia. La hora está en `vercel.json`, escrita en hora universal (`12` son las 7 en Colombia); si la cambias, que caiga entre las 5 de la mañana y las 8 de la noche de tu zona. Gmail deja enviar unos 500 correos al día.
+
+En otro servidor, programa que alguien abra `/api/recordatorios` cada mañana. No necesita clave: no muestra nada y solo hace algo la primera vez del día. En tu computadora se envían con el botón **Enviar ahora**.
+
 ### Si no puedes entrar
 
 - **Olvidaste la contraseña:** añade la variable `CLAVE_ACCESO` con una nueva y vuelve a publicar. Esa manda sobre la que creaste.
@@ -66,7 +75,7 @@ El archivo sirve para no perder la información; todavía no hay un botón para 
 | `npm run dev` | Trabajar en tu computadora |
 | `npm run build` | Revisar y preparar la versión para publicar |
 | `npm start` | Iniciar la versión preparada |
-| `npm run pruebas` | Comprobar agente, citas, chat público, permisos, límites, copias y acceso sin gastar en el modelo de IA |
+| `npm run pruebas` | Comprobar agente, citas, recordatorios, chat público, permisos, límites, copias y acceso sin gastar en el modelo de IA |
 | `npm run tema` | Aplicar cambios de color o letra hechos en `src/tema/origen/cluster.ts` |
 
 ## Cambiar de modelo

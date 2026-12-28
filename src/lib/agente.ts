@@ -152,6 +152,12 @@ export async function instrucciones(a: Agente, consulta: string, contacto?: Cont
     a.pide_correo !== 'no' && `- Correo (${a.pide_correo})`,
     ...a.preguntas.map((p) => `- ${p.texto} (${p.necesaria ? 'necesario' : 'opcional'})`),
   ].filter(Boolean);
+  // Los del día antes salen en la mañana: el de una cita para mañana ya salió. Se calcula aquí, y va ya escrito, porque un modelo pequeño se enreda con la condición y repite lo que lee.
+  const alcanza = (c: Cita) => dia(c.inicio) > sumarDias(fecha, a.rec_mismo ? 0 : 1);
+  const [te, tu, deja] = { tu: ['te', 'tu', 'dejas'], usted: ['le', 'su', 'deja'], vos: ['te', 'tu', 'dejás'] }[a.trato];
+  const sale = `${te} llega un recordatorio por correo ${[a.rec_antes && 'el día antes', a.rec_mismo && 'el mismo día'].filter(Boolean).join(' y ')}`;
+  const recuerda = !a.rec_activo || a.pide_correo === 'no' ? ''
+    : `Si pregunta si le van a recordar la cita, contesta: «${citas.length && !citas.some(alcanza) ? `${tu === 'su' ? 'Su' : 'Tu'} cita es muy pronto y el recordatorio ya no alcanza a salir.` : `${contacto?.correo ? 'Sí. ' : `Sí, si me ${deja} ${tu} correo. `}Cuando el equipo confirme la cita, ${sale}.`}» No digas que ya lo enviaste.\n`;
   const proximos = Array.from({ length: 8 }, (_, n) => sumarDias(fecha, n)).map((d, n) => `${['hoy, ', 'mañana, '][n] ?? ''}${fechaLarga(d)} = ${d}`);
 
   return (
@@ -179,7 +185,7 @@ Fechas: ${Array.from({ length: 8 }, (_, n) => sumarDias(fecha, n)).map((d) => `$
 Antes de proponer una hora usa ver_horarios y ofrece dos o tres de las que devuelva. Di las horas en formato de 12 horas.
 Si lo que pide no se puede, propón otro día u hora y espera a que diga que sí. No reserves nada que no haya elegido.
 Cuando elija, usa agendar_cita. La cita queda pendiente hasta que el equipo la confirme: díselo así.
-${!a.cambia_citas ? `Tú no puedes cambiar ni cancelar una cita. Si lo pide, ${a.pasa_a_persona ? 'usa pasar_a_persona' : 'dilo'}.`
+${recuerda}${!a.cambia_citas ? `Tú no puedes cambiar ni cancelar una cita. Si lo pide, ${a.pasa_a_persona ? 'usa pasar_a_persona' : 'dilo'}.`
   : citas.length ? 'Si quiere cambiar una cita suya, usa cambiar_cita cuando haya elegido el día y la hora nuevos. Si pide cancelarla, usa cancelar_cita.'
   : `Si quiere cambiar o cancelar una cita que ya tenía, dile que desde esta conversación no la puedes ver${a.pasa_a_persona ? ' y usa pasar_a_persona' : ''}.`}`
       : 'No puedes reservar citas.') +
@@ -247,7 +253,7 @@ export async function ejecutar(a: Agente, conversacion: number, { function: f }:
     if (falta) return { error: 'No se reservó: el cliente no ha elegido esa hora. Usa responder para decirle la fecha y dos o tres horas libres, y pregúntale cuál quiere.', ...(await horas(inicio)) };
   };
   const mover = async (cita: Cita, inicio: string): Promise<Hecho> => {
-    if (inicio === cita.inicio) return { resultado: { cambiada: true, siguiente: `Su cita ya está para el ${cuandoEs(cita)}. Usa responder y díselo.` } };
+    if (inicio === cita.inicio) return { resultado: { cambiada: true, siguiente: `Usa responder para decirle que su cita ya está para el ${cuandoEs(cita)}.` } };
     const no = await problema(inicio, cita.minutos, cita.id);
     if (no) return { resultado: no };
     await guardarCita({ ...cita, inicio, estado: 'pendiente' });
@@ -304,7 +310,7 @@ export async function ejecutar(a: Agente, conversacion: number, { function: f }:
     const inicio = normalizar(d.inicio);
     if (!inicio) return { resultado: { error: 'Fecha no válida. Usa el formato AAAA-MM-DDTHH:MM.' } };
     const suyas = await citasDe(v.contacto_id);
-    if (suyas.some((c) => c.inicio === inicio)) return { resultado: { agendada: true, siguiente: 'Esa cita ya está reservada. Usa responder y díselo.' } };
+    if (suyas.some((c) => c.inicio === inicio)) return { resultado: { agendada: true, siguiente: 'Usa responder para decirle que esa cita ya está reservada.' } };
     // Pidió cambiar la suya y el modelo iba a reservar otra: quedarían dos.
     const quiere = suyas.length ? cambiaOAnade(await leerMensajes(conversacion)) : 'añade';
     if (a.cambia_citas && quiere === 'cambia')

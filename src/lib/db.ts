@@ -53,6 +53,15 @@ const ESQUEMA = `
     estado TEXT NOT NULL DEFAULT 'confirmada' CHECK (estado IN ('pendiente', 'confirmada'))
   );
   CREATE INDEX IF NOT EXISTS citas_por_inicio ON citas(inicio);
+  CREATE TABLE IF NOT EXISTS recordatorios (
+    cita_id INTEGER NOT NULL,
+    inicio TEXT NOT NULL, -- si la cita se mueve, es otro recordatorio
+    tipo TEXT NOT NULL CHECK (tipo IN ('antes', 'mismo', 'mano')),
+    momento TEXT NOT NULL,
+    estado TEXT NOT NULL CHECK (estado IN ('enviando', 'enviado', 'falla')),
+    detalle TEXT NOT NULL DEFAULT '',
+    PRIMARY KEY (cita_id, inicio, tipo)
+  );
   CREATE TABLE IF NOT EXISTS articulos (
     id INTEGER PRIMARY KEY,
     titulo TEXT NOT NULL,

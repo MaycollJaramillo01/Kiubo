@@ -1,0 +1,14 @@
+---
+import Base from '../plantillas/Base.astro';
+import Recordatorios from '../pantallas/Recordatorios.tsx';
+import { leerBuzon } from '../lib/correo.ts';
+import { leerAgente } from '../lib/datos.ts';
+import { aTexto, hora } from '../lib/fechas.ts';
+import { marco } from '../lib/marco.ts';
+import { problemasDeHoy, proximas } from '../lib/recordatorios.ts';
+const [m, agente, buzon] = await Promise.all([marco('/recordatorios'), leerAgente(), leerBuzon()]);
+const [citas, { noPaso }] = await Promise.all([proximas(agente), problemasDeHoy(agente)]);
+// La misma hora que en vercel.json. En tu computadora no hay quien los mande solos.
+const salen = process.env.VERCEL ? [12, 13].map((h) => hora(aTexto(new Date(Date.UTC(2026, 0, 1, h))))) : null;
+---
+<Base titulo="Recordatorios"><Recordatorios client:load marco={m} inicial={agente} buzon={buzon} citas={citas} noPaso={noPaso} salen={salen} /></Base>

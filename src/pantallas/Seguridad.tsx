@@ -1,29 +1,19 @@
-import { useState, type ReactNode } from 'react';
+import { useState } from 'react';
 import { actions } from 'astro:actions';
 import { AlertDialog } from '@astryxdesign/core/AlertDialog';
 import { Banner } from '@astryxdesign/core/Banner';
 import { Button } from '@astryxdesign/core/Button';
 import { Card } from '@astryxdesign/core/Card';
-import { Heading } from '@astryxdesign/core/Heading';
 import { HStack, VStack } from '@astryxdesign/core/Layout';
 import { List, ListItem } from '@astryxdesign/core/List';
 import { StatusDot } from '@astryxdesign/core/StatusDot';
 import { Text } from '@astryxdesign/core/Text';
 import { TextInput } from '@astryxdesign/core/TextInput';
 import { useCopiar, useEnvio } from '../componentes/Ficha.tsx';
-import { Marco, Pantalla } from '../componentes/Marco.tsx';
+import { Marco, Pantalla, Parte } from '../componentes/Marco.tsx';
 import { aTexto, cuando } from '../lib/fechas.ts';
 import { MINIMO_CLAVE, type Acceso, type Marco as DatosMarco } from '../lib/tipos.ts';
 
-const Parte = ({ titulo, detalle, children }: { titulo: string; detalle: string; children: ReactNode }) => (
-  <VStack gap={4}>
-    <VStack gap={0.5}>
-      <Heading level={2}>{titulo}</Heading>
-      <Text color="secondary">{detalle}</Text>
-    </VStack>
-    {children}
-  </VStack>
-);
 const Estado = ({ bien, children }: { bien: boolean; children: string }) => (
   <HStack gap={2} vAlign="center">
     <StatusDot variant={bien ? 'success' : 'neutral'} label={bien ? 'Encendido' : 'Apagado'} />

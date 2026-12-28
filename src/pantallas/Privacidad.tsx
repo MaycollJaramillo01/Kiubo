@@ -32,10 +32,10 @@ export default function Privacidad({ a }: { a: Agente }) {
           </Parte>
           <Parte titulo="Qué guardamos y para qué">
             <Text>Guardamos lo que se escribe en el chat y los datos que la persona da: nombre, teléfono, correo, lo que busca y sus citas.</Text>
-            <Text>Los usamos para responder las consultas, agendar y confirmar citas, y dar seguimiento a los pedidos. Si queremos usarlos para otra cosa, pediremos permiso antes.</Text>
+            <Text>Los usamos para responder las consultas, agendar, confirmar y recordar citas, y dar seguimiento a los pedidos. Si queremos usarlos para otra cosa, pediremos permiso antes.</Text>
           </Parte>
           <Parte titulo="Quién más los trata">
-            <Text>El chat lo contesta un asistente con inteligencia artificial. Para funcionar, los mensajes pasan por empresas que contratamos y que pueden estar en otros países: la que redacta las respuestas y las que alojan esta página y guardan la información.</Text>
+            <Text>El chat lo contesta un asistente con inteligencia artificial. Para funcionar, los mensajes pasan por empresas que contratamos y que pueden estar en otros países: la que redacta las respuestas, la que envía los correos y las que alojan esta página y guardan la información.</Text>
           </Parte>
           <Parte titulo="Tus derechos">
             <Lista de={[

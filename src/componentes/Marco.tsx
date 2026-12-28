@@ -7,7 +7,7 @@ import { HStack, Layout, LayoutContent, LayoutHeader, VStack } from '@astryxdesi
 import { SideNav, SideNavHeading, SideNavItem, SideNavSection } from '@astryxdesign/core/SideNav';
 import { Text } from '@astryxdesign/core/Text';
 import {
-  AdjustmentsHorizontalIcon, ArrowRightStartOnRectangleIcon, BookOpenIcon, CalendarDaysIcon,
+  AdjustmentsHorizontalIcon, ArrowRightStartOnRectangleIcon, BellIcon, BookOpenIcon, CalendarDaysIcon,
   ChatBubbleLeftRightIcon, CodeBracketIcon, HomeIcon, ShieldCheckIcon, UsersIcon, ViewColumnsIcon,
 } from '@heroicons/react/24/outline';
 import { Entorno } from './Entorno.tsx';
@@ -19,6 +19,7 @@ const GESTION = [
   { ruta: '/contactos', nombre: 'Contactos', icono: UsersIcon },
   { ruta: '/embudo', nombre: 'Embudo', icono: ViewColumnsIcon },
   { ruta: '/calendario', nombre: 'Calendario', icono: CalendarDaysIcon },
+  { ruta: '/recordatorios', nombre: 'Recordatorios', icono: BellIcon },
 ];
 const CUENTA = { ruta: '/seguridad', nombre: 'Seguridad y datos', icono: ShieldCheckIcon };
 const AGENTE = [
@@ -107,3 +108,14 @@ export function Pantalla({ titulo, detalle, acciones, relleno = 4, ancho, fin, c
     />
   );
 }
+
+// Un trozo de una pantalla larga: título, para qué sirve y lo demás.
+export const Parte = ({ titulo, detalle, children }: { titulo: string; detalle: string; children: ReactNode }) => (
+  <VStack gap={4}>
+    <VStack gap={0.5}>
+      <Heading level={2}>{titulo}</Heading>
+      <Text color="secondary">{detalle}</Text>
+    </VStack>
+    {children}
+  </VStack>
+);

@@ -3,7 +3,7 @@ import { correr, todas, una } from './db.ts';
 import { ahora } from './fechas.ts';
 
 type Fila = Record<string, string | number | null>;
-const TABLAS = ['agente', 'articulos', 'contactos', 'conversaciones', 'mensajes', 'oportunidades', 'citas'];
+const TABLAS = ['agente', 'articulos', 'contactos', 'conversaciones', 'mensajes', 'oportunidades', 'citas', 'recordatorios'];
 
 // Una celda que empieza así, Excel la ejecuta como fórmula, y aquí hay textos que escribieron desconocidos. Los teléfonos con «+» se dejan.
 const celda = (v: Fila[string]) => {

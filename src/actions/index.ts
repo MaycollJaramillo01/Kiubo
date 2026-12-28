@@ -2,9 +2,12 @@ import { ActionError, defineAction } from 'astro:actions';
 import { z } from 'astro/zod';
 import * as datos from '../lib/datos.ts';
 import { borrarArticulo, guardarArticulo } from '../lib/conocimiento.ts';
-import { hora, normalizar } from '../lib/fechas.ts';
+import { ahora, hora, normalizar, sumarDias } from '../lib/fechas.ts';
 import { activarSegundo, cambiarClave, cerrarAcceso, cerrarLosDemas, DURACION, entrar, estrenar, GALLETA, listarAccesos, prepararSegundo, quitarSegundo, salir } from '../lib/sesion.ts';
 import { activarAvisos, olvidarFallas, probarAviso } from '../lib/avisos.ts';
+import { cartaDeCita } from '../lib/aviso-cita.ts';
+import { abrirBuzon, guardarBuzon, leerBuzon, olvidarBuzon, queFallo } from '../lib/correo.ts';
+import { enviarPendientes, enviarUno, proximas, tomarRonda } from '../lib/recordatorios.ts';
 import { conexion, elegirModelo, guardarClave, problemaConLaClave } from '../lib/modelo.ts';
 import { leerPagina } from '../lib/pagina.ts';
 import { ATIENDE, ETAPAS, LARGOS, MINIMO_CLAVE, MODELOS, MOMENTOS, OBJETIVOS, PIDE, TONOS, TRATOS } from '../lib/tipos.ts';
@@ -26,6 +29,14 @@ function existe<T>(fila: T | undefined): T {
 const nada = z.object({});
 const borrar = (tarea: (id: number) => Promise<unknown>) => defineAction({ input: z.object({ id }), handler: async ({ id }) => void (await tarea(id)) });
 
+const recordatorios = z.object({
+  rec_activo: z.boolean(),
+  rec_antes: z.boolean(),
+  rec_mismo: z.boolean(),
+  rec_negocio: requerido(80, 'Escribe cómo se llama tu negocio').regex(/^[^\r\n]*$/),
+  rec_lugar: texto(200),
+  rec_nota: texto(600),
+});
 const codigo = z.string().trim().max(20).default('');
 function sinError<T>(r: T) {
   if (r && typeof r === 'object' && 'error' in r) throw new ActionError({ code: 'BAD_REQUEST', message: String(r.error) });
@@ -235,6 +246,53 @@ export const server = {
         throw new ActionError({ code: 'BAD_REQUEST', message: 'No se pudo enviar el aviso. Vuelve a probar en un momento.' });
       }),
     }),
+  },
+
+  recordatorios: {
+    conectar: defineAction({
+      input: z.object({
+        correo: z.email('Revisa el correo'),
+        clave: requerido(200, 'Pega la contraseña'),
+        servidor: z.string().trim().toLowerCase().max(200).regex(/^[a-z0-9-]+(\.[a-z0-9-]+)+$/, 'Escríbelo así: smtp.tunegocio.com'),
+      }),
+      handler: async (b) => sinError(await guardarBuzon(b)),
+    }),
+    desconectar: defineAction({
+      input: nada,
+      handler: async () => {
+        await olvidarBuzon();
+        await datos.guardarAgente({ ...(await datos.leerAgente()), rec_activo: false });
+      },
+    }),
+    guardar: defineAction({
+      input: recordatorios,
+      handler: async (r) => {
+        const antes = await datos.leerAgente();
+        if (r.rec_activo && !(await leerBuzon())) throw new ActionError({ code: 'BAD_REQUEST', message: 'Primero conecta tu correo.' });
+        if (r.rec_activo && !r.rec_antes && !r.rec_mismo) throw new ActionError({ code: 'BAD_REQUEST', message: 'Elige cuándo enviarlos: el día antes, el mismo día o los dos.' });
+        await datos.guardarAgente({ ...antes, ...r });
+        if (r.rec_activo && !antes.rec_activo) await tomarRonda();
+        return proximas({ ...antes, ...r });
+      },
+    }),
+    // Te llega a ti, con lo que haya en pantalla aunque no lo hayas guardado.
+    probar: defineAction({
+      input: recordatorios,
+      handler: async (r) => {
+        const buzon = await abrirBuzon(r.rec_negocio).catch((e) => sinError({ error: queFallo(e).texto }));
+        if (!buzon) throw new ActionError({ code: 'BAD_REQUEST', message: 'Primero conecta tu correo.' });
+        const carta = cartaDeCita({ ...(await datos.leerAgente()), ...r }, { titulo: 'Cita de prueba', inicio: `${sumarDias(ahora(), 1)}T10:00:00` }, 'Ana', ahora());
+        await buzon.mandar({ para: buzon.correo, nombre: 'Ana', ...carta }).catch((e) => sinError({ error: queFallo(e).texto })).finally(buzon.cerrar);
+      },
+    }),
+    enviar: defineAction({
+      input: z.object({ id }),
+      handler: async ({ id }) => {
+        sinError(await enviarUno(id));
+        return proximas(await datos.leerAgente());
+      },
+    }),
+    pendientes: defineAction({ input: nada, handler: async () => ({ ...(await enviarPendientes()), lista: await proximas(await datos.leerAgente()) }) }),
   },
 
   conversaciones: {

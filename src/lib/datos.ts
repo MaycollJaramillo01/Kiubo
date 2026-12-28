@@ -34,6 +34,7 @@ export const borrarPersona = (id: number) =>
     ['DELETE FROM mensajes WHERE conversacion_id IN (SELECT id FROM conversaciones WHERE contacto_id = ?)', id],
     ['DELETE FROM conversaciones WHERE contacto_id = ?', id],
     ['DELETE FROM oportunidades WHERE contacto_id = ?', id],
+    ['DELETE FROM recordatorios WHERE cita_id IN (SELECT id FROM citas WHERE contacto_id = ?)', id],
     ['DELETE FROM citas WHERE contacto_id = ?', id],
     ['DELETE FROM contactos WHERE id = ?', id],
   );
@@ -130,7 +131,8 @@ export async function guardarCita(c: Omit<Cita, 'id' | 'contacto'> & { id?: numb
   else id = await insertar('INSERT INTO citas (titulo, contacto_id, inicio, minutos, notas, estado) VALUES (?, ?, ?, ?, ?, ?)', ...valores);
   return una<Cita>(`${CITA} WHERE a.id = ?`, id);
 }
-export const borrarCita = (id: number) => correr('DELETE FROM citas WHERE id = ?', id);
+// Con sus recordatorios: el número de una cita borrada lo puede heredar la siguiente.
+export const borrarCita = (id: number) => juntos(['DELETE FROM recordatorios WHERE cita_id = ?', id], ['DELETE FROM citas WHERE id = ?', id]);
 
 // ---------- Agente
 export async function leerAgente(): Promise<Agente> {

@@ -23,12 +23,13 @@ interface Props {
   etapas: { id: string; nombre: string; cuantas: number; valor: number }[];
   pasos: { titulo: string; detalle: string; ruta?: string; hecho: boolean }[];
   fallas: Falla[]; // la más reciente primero
+  recordatorios: { fallas: number; noPaso: boolean }; // los de citas que no salieron
   tope: number | null; // el de respuestas al día, si ya se alcanzó
   pideCopia: boolean;
 }
 
 // Lo que necesita que el dueño haga algo ya.
-function Urgente({ marco, fallas, tope, pideCopia }: Pick<Props, 'marco' | 'fallas' | 'tope' | 'pideCopia'>) {
+function Urgente({ marco, fallas, recordatorios, tope, pideCopia }: Pick<Props, 'marco' | 'fallas' | 'recordatorios' | 'tope' | 'pideCopia'>) {
   const [vistas, setVistas] = useState(false);
   const { enviar, enviando } = useEnvio();
   const [f] = fallas;
@@ -47,6 +48,7 @@ function Urgente({ marco, fallas, tope, pideCopia }: Pick<Props, 'marco' | 'fall
           }
         />
       ) : null}
+      {recordatorios.fallas || recordatorios.noPaso ? <Banner status="error" title={recordatorios.fallas ? `No ${recordatorios.fallas === 1 ? 'salió 1 recordatorio' : `salieron ${recordatorios.fallas} recordatorios`} de cita` : 'Hoy no salieron los recordatorios de citas'} description="Todavía puedes enviarlos." endContent={<Button size="sm" label="Revisar" href="/recordatorios" />} /> : null}
       {tope ? <Banner status="warning" title={`El agente se detuvo por hoy: llegó a ${tope} respuestas`} description="Las conversaciones nuevas pasan a ti. Mañana vuelve a contestar." endContent={<Button size="sm" label="Cambiar el tope" href="/agente?parte=permiso" />} /> : null}
       {pideCopia ? <Banner status="info" title="Toca guardar una copia de tus datos" description="Hace más de una semana que no descargas una." endContent={<Button size="sm" label="Ir a las copias" href="/seguridad" />} /> : null}
     </>

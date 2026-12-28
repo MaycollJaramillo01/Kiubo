@@ -105,6 +105,18 @@ export interface Cita {
   notas: string;
   estado: 'pendiente' | 'confirmada';
 }
+// Una cita próxima y qué pasa con su recordatorio.
+export interface CitaPorRecordar extends Pick<Cita, 'id' | 'titulo' | 'inicio' | 'contacto' | 'contacto_id'> {
+  estado: 'sale' | 'enviado' | 'enviando' | 'falla' | 'ya-paso' | 'por-confirmar' | 'sin-correo' | 'sin-contacto' | 'no-escribir';
+  fecha?: string; // cuándo sale, o cuándo salió
+  detalle?: string; // por qué falló
+}
+// La cuenta de correo desde la que se escribe a los clientes.
+export interface Buzon {
+  correo: string;
+  servidor: string;
+}
+export const GMAIL = 'smtp.gmail.com';
 export interface Articulo {
   id: number;
   titulo: string;
@@ -156,6 +168,12 @@ export interface Agente {
   web_activo: boolean; // el chat para tu página
   web_titulo: string;
   web_color: string;
+  rec_activo: boolean; // recordatorios de citas por correo
+  rec_antes: boolean; // el día antes
+  rec_mismo: boolean; // el mismo día
+  rec_negocio: string; // cómo firma
+  rec_lugar: string;
+  rec_nota: string;
 }
 export interface Falla {
   id: number;
@@ -187,6 +205,7 @@ export const AJUSTES = {
   pide_permiso: true, responsable: '', direccion: '', correo_datos: '', telefono_datos: '', politica_desde: '',
   tope_persona: 30, tope_dia: 500,
   web_activo: false, web_titulo: 'Escríbenos', web_color: '#1b6c80',
+  rec_activo: false, rec_antes: true, rec_mismo: false, rec_negocio: '', rec_lugar: '', rec_nota: '',
 } satisfies Partial<Agente>;
 // Lo que redacta las respuestas. Para añadir otro: una línea aquí y su forma de pedir en modelo.ts.
 export const MODELOS = [

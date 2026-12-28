@@ -19,6 +19,7 @@ Los módulos 1 a 11 ya funcionan. Los del 12 en adelante son el plan para seguir
 | 9 | Seguridad y datos | Segundo paso para entrar, cambio de contraseña, dónde está abierta tu cuenta y copias para descargar. | `/seguridad` |
 | 10 | Chat para tu página | Un botón de chat que se pega en cualquier página, y un enlace para compartir. Eliges el texto y el color. | `/web` |
 | 11 | Avisos al celular | Llegan cuando un cliente espera tu respuesta, cuando reserva, cambia o cancela una cita, y cuando el agente falla o llega a su tope. No llevan datos de nadie. | `/seguridad` |
+| 12 | Recordatorios de citas | Un correo al cliente el día antes, el mismo día o los dos. Sale de tu propio correo y, si responde, te llega a ti. Ves a quién le llega, a quién no y por qué. | `/recordatorios` |
 | | El chat que ve el cliente | Lo que se abre con el botón o el enlace. No pide contraseña. | `/chat` |
 | | Política de datos | La página que puede leer cualquier cliente. Se escribe sola con lo que pones en Creación. | `/privacidad` |
 
@@ -34,7 +35,7 @@ Los módulos 1 a 11 ya funcionan. Los del 12 en adelante son el plan para seguir
 | Permiso y límites | Si pide permiso antes de guardar datos, quién responde por ellos y cuántas respuestas da al día. | `/agente?parte=permiso` |
 | Conexión | El modelo de IA (Claude, GPT o NVIDIA) y su clave. Se comprueba antes de guardarla y no se vuelve a mostrar completa. | `/agente?parte=conexion` |
 
-La pantalla **Hoy** (`/`) junta lo pendiente: si el agente falló o llegó a su tope, quién espera respuesta, las próximas citas y el embudo.
+La pantalla **Hoy** (`/`) junta lo pendiente: si el agente falló o llegó a su tope, si no salió un recordatorio, quién espera respuesta, las próximas citas y el embudo.
 
 ### Cómo se conectan
 
@@ -48,6 +49,7 @@ La pantalla **Hoy** (`/`) junta lo pendiente: si el agente falló o llegó a su 
    Solo guarda datos que el cliente haya escrito.
 3. Si pide una cita, la reserva en **Calendario**, solo en horas libres, dentro de tu horario y cuando ya tiene los datos necesarios. Queda «Por confirmar» hasta que la revises. Si el día o la hora no se puede, propone otro y espera el sí: no reserva nada que el cliente no haya elegido.
    También puede cambiar o cancelar su cita, solo la que reservó en esa conversación.
+   Si encendiste los **Recordatorios**, cada mañana sale un correo a quien tenga una cita confirmada y haya dejado su correo. Nunca sale dos veces, ni a quien pidió que no le escriban.
 4. Si no sabe responder o le piden una persona, te pasa la conversación y se pone en pausa. La ves en **Hoy** y en **Conversaciones**, y te llega un aviso al celular. Vuelve cuando tú lo actives o después del tiempo que elijas.
 
 El agente solo hace los pasos 2, 3 y 4 si los tienes encendidos en Creación.
@@ -61,6 +63,7 @@ El agente solo hace los pasos 2, 3 y 4 si los tienes encendidos en Creación.
 | Conocimiento | `src/pantallas/Conocimiento.tsx`, `src/componentes/TraerPagina.tsx`, `src/lib/leer.ts` | `src/lib/conocimiento.ts`, `src/lib/pagina.ts` |
 | Chat de prueba y chat del cliente | `src/componentes/Charla.tsx`, `src/pantallas/Visita.tsx` | `src/pages/api/chat.ts`, `src/lib/modelo.ts`, `src/lib/permiso.ts` |
 | Chat para tu página | `src/pantallas/Web.tsx`, `src/web/burbuja.js` | `src/pages/burbuja.js.ts`, `src/pages/chat.astro`, `src/lib/web.ts` |
+| Recordatorios de citas | `src/pantallas/Recordatorios.tsx`, `src/lib/aviso-cita.ts` | `src/lib/recordatorios.ts`, `src/lib/correo.ts`, `src/pages/api/recordatorios.ts`, `vercel.json` |
 | Seguridad y datos | `src/pantallas/Seguridad.tsx` | `src/lib/sesion.ts`, `src/lib/avisos.ts`, `src/lib/copia.ts` |
 | Política de datos | `src/pantallas/Privacidad.tsx` | `src/lib/permiso.ts` |
 | Los demás | `src/pantallas/` | `src/lib/datos.ts` |
@@ -71,9 +74,9 @@ Todo lo que guarda una pantalla pasa por `src/actions/index.ts`, que revisa los 
 
 | # | Módulo | Qué añade | Qué necesitas tú |
 |---|---|---|---|
-| 12 | WhatsApp | El agente responde en tu número. | Cuenta de Meta Business y un número |
-| 13 | Google Calendar | Las citas se ven en los dos lados. | Cuenta de Google |
-| 14 | Automatizaciones | Recordar una cita, retomar a quien no respondió. | Decidir las reglas |
-| 15 | Equipo y varios negocios | Usuarios con permisos y una cuenta por negocio, como en Go High Level. | Hacerlo cuando haya un segundo usuario |
+| 13 | WhatsApp | El agente responde en tu número. | Cuenta de Meta Business y un número |
+| 14 | Google Calendar | Las citas se ven en los dos lados. | Cuenta de Google |
+| 15 | Automatizaciones | Retomar a quien no respondió. Recordar citas también por WhatsApp. | Decidir las reglas |
+| 16 | Equipo y varios negocios | Usuarios con permisos y una cuenta por negocio, como en Go High Level. | Hacerlo cuando haya un segundo usuario |
 
 **Antes de atender clientes reales:** completa la lista «Antes del primer cliente real» del [README](README.md).

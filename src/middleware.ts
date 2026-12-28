@@ -2,7 +2,8 @@ import { defineMiddleware } from 'astro:middleware';
 import { GALLETA, sesionValida } from './lib/sesion.ts';
 
 // «/api/chat» decide por su cuenta: el chat de prueba pide sesión y el de tu página no.
-const PUBLICAS = ['/entrar', '/privacidad', '/chat', '/burbuja.js', '/api/chat', '/_actions/entrar', '/_actions/estrenar'];
+// «/api/recordatorios» la abre Vercel cada mañana. No muestra nada y solo hace algo una vez al día.
+const PUBLICAS = ['/entrar', '/privacidad', '/chat', '/burbuja.js', '/api/chat', '/api/recordatorios', '/_actions/entrar', '/_actions/estrenar'];
 
 export const onRequest = defineMiddleware(async (ctx, next) => {
   const ruta = ctx.url.pathname.replace(/\/$/, '') || '/';
