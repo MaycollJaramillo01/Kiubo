@@ -7,7 +7,48 @@ body { font-family: var(--font-family-body); }
 .numeros { font-variant-numeric: tabular-nums; }
 
 .marca { display: block; color: var(--color-data-categorical-teal); }
-.acceso { min-height: 100dvh; background: var(--color-background-body); padding: var(--spacing-4); }
+
+/* Entrada: a la izquierda lo que pasó anoche, a la derecha la contraseña. En el celular, primero la frase. */
+.acceso { display: grid; grid-template-columns: minmax(0, 1.15fr) minmax(24rem, 1fr); min-height: 100dvh; background: var(--color-background-surface); }
+.acceso-entrada { display: grid; align-items: center; justify-items: center; padding: var(--spacing-8); }
+.acceso-entrada form { width: 100%; max-width: 25rem; --size-element-lg: 3rem; }
+.acceso-entrada .t-input { position: relative; }
+.acceso-entrada .ver-clave { position: absolute; inset-block-start: -0.375rem; inset-inline-end: 0; }
+.acceso-entrada .olvido { display: inline-block; padding-block: var(--spacing-1); font-size: 0.9375rem; font-weight: 400; color: var(--color-text-secondary); }
+.acceso-anoche { order: -1; display: flex; flex-direction: column; justify-content: space-between; gap: var(--spacing-8); padding: clamp(1.5rem, 4vw, 4rem); background: var(--color-data-categorical-teal); color: var(--color-on-dark); }
+.acceso-anoche p { margin: 0; color: inherit; }
+.acceso-anoche .marca { color: inherit; }
+.acceso-nombre { display: flex; align-items: center; gap: var(--spacing-2); font-size: 1.25rem; font-weight: 600; }
+.acceso-frase { max-width: 11em; font-size: clamp(2rem, 4.4vw, 4rem); font-weight: 600; line-height: 1.02; letter-spacing: -0.035em; text-wrap: balance; }
+.acceso-anoche .acceso-detalle { max-width: 26rem; margin-block-start: var(--spacing-5); font-size: 1.125rem; line-height: 1.5; }
+.acceso-charla { display: grid; gap: var(--spacing-3); max-width: 34rem; margin: 0; }
+.acceso-charla > p { max-width: 24rem; padding: var(--spacing-3) var(--spacing-4); border-radius: var(--radius-chat); font-size: 1rem; line-height: 1.45; animation: t-llega var(--stagger-dur) var(--stagger-ease) both; }
+.acceso-charla > .hora, .acceso-charla > figcaption { padding: 0; font-size: 0.875rem; color: var(--color-data-teal-1); }
+.acceso-charla > .cliente { justify-self: start; background: color-mix(in srgb, var(--color-data-categorical-teal) 78%, black); animation-delay: 300ms; }
+.acceso-charla > .agente { justify-self: end; background: var(--color-data-teal-1); color: var(--color-text-primary); animation-delay: 1000ms; }
+.acceso-charla > .agente + .cliente { animation-delay: 1800ms; }
+.acceso-charla > .reserva { justify-self: end; display: grid; background: var(--color-background-surface); color: var(--color-text-primary); animation-delay: 2500ms; }
+@media (max-width: 899px) {
+  .acceso { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto 1fr; }
+  .acceso-entrada { align-items: start; padding: var(--spacing-8) var(--spacing-6); }
+  .acceso-anoche { gap: var(--spacing-6); padding: var(--spacing-6); }
+  .acceso-anoche .acceso-detalle, .acceso-charla { display: none; }
+  .acceso-frase { font-size: min(8.2vw, 2.75rem); }
+}
+@media (min-width: 900px) and (max-height: 779px) { /* portátiles: que quepa la conversación entera */
+  .acceso-anoche { gap: var(--spacing-4); padding-block: var(--spacing-6); }
+  .acceso-frase { font-size: 2.5rem; }
+  .acceso-anoche .acceso-detalle { margin-block-start: var(--spacing-3); font-size: 1rem; }
+  .acceso-charla { gap: var(--spacing-2); }
+  .acceso-charla > :is(.cliente, .agente, .reserva) { padding-block: var(--spacing-2); }
+}
+
+/* transitions.dev · textos que llegan uno tras otro, y el paso de la contraseña al código */
+:root { --stagger-dur: 500ms; --stagger-distance: 12px; --stagger-blur: 3px; --stagger-ease: cubic-bezier(0.22, 1, 0.36, 1); --page-slide-dur: 250ms; --page-slide-distance: 8px; }
+@keyframes t-llega { from { opacity: 0; transform: translateY(var(--stagger-distance)); filter: blur(var(--stagger-blur)); } }
+.t-paso[class] { animation: t-paso var(--page-slide-dur) var(--stagger-ease); }
+@keyframes t-paso { from { opacity: 0; transform: translateX(var(--page-slide-distance)); filter: blur(var(--stagger-blur)); } }
+@media (prefers-reduced-motion: reduce) { .acceso-charla > p, .t-paso[class] { animation: none !important; } }
 
 /* Embudo: barra de cada etapa y tablero */
 .barra { height: var(--spacing-2); border-radius: var(--radius-full); background: var(--color-data-teal-1); overflow: hidden; }
