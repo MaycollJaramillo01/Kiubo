@@ -20,14 +20,14 @@ import { Text } from '@astryxdesign/core/Text';
 import { TextArea } from '@astryxdesign/core/TextArea';
 import { TextInput } from '@astryxdesign/core/TextInput';
 import { useToast } from '@astryxdesign/core/Toast';
-import { ChatPrueba } from '../componentes/ChatPrueba.tsx';
+import { ChatPrueba } from '../componentes/Charla.tsx';
 import { useAvisoAlSalir, useEnvio } from '../componentes/Ficha.tsx';
 import { Filas } from '../componentes/Filas.tsx';
 import { Marco, Pantalla } from '../componentes/Marco.tsx';
 import { EJEMPLOS } from '../lib/ejemplos.ts';
 import { hora } from '../lib/fechas.ts';
 import { avisoDeDatos, faltaEnElAviso } from '../lib/permiso.ts';
-import { LARGOS, MODELOS, MOMENTOS, OBJETIVOS, PIDE, TONOS, TRATOS, type Agente, type Conexion, type Franja, type Marco as DatosMarco, type Proveedor } from '../lib/tipos.ts';
+import { ATIENDE, ESPERAS, LARGOS, MODELOS, MOMENTOS, OBJETIVOS, PAUSAS, PIDE, TONOS, TRATOS, type Agente, type Conexion, type Franja, type Marco as DatosMarco, type Proveedor } from '../lib/tipos.ts';
 
 const PARTES = [
   { value: 'identidad', label: 'Quién es' },
@@ -43,7 +43,7 @@ type Parte = (typeof PARTES)[number]['value'];
 const PARTE_DE: Partial<Record<keyof Agente, Parte>> = {
   saludo: 'conversacion', pasos: 'conversacion', ejemplos: 'conversacion', preguntas: 'datos',
   situaciones: 'situaciones', comportamiento: 'situaciones', limites: 'situaciones',
-  horario: 'equipo', cuando_pasa: 'equipo', mensaje_pasa: 'equipo',
+  horario: 'equipo', mensaje_fuera: 'equipo', cuando_pasa: 'equipo', mensaje_pasa: 'equipo',
   responsable: 'permiso', direccion: 'permiso', correo_datos: 'permiso', telefono_datos: 'permiso', tope_persona: 'permiso', tope_dia: 'permiso',
 };
 
@@ -136,7 +136,10 @@ function Contenido({ marco, inicial, conexion, parte: pedida, sabe }: Props) {
     ),
     conversacion: () => (
       <VStack gap={8}>
-        <TextArea label="Saludo" description="El primer mensaje de cada conversación." width="100%" rows={2} value={a.saludo} onChange={poner('saludo')} status={estado('saludo', a.saludo)} />
+        <VStack gap={5}>
+          <TextArea label="Saludo" description="El primer mensaje de cada conversación." width="100%" rows={2} value={a.saludo} onChange={poner('saludo')} status={estado('saludo', a.saludo)} />
+          <Selector label="Cuánto espera antes de contestar" description="Mucha gente escribe en varios mensajes cortos. Así los lee todos y contesta una sola vez." width="100%" options={ESPERAS.map(([s, label]) => ({ value: String(s), label }))} value={String(a.espera)} onChange={(v) => v && poner('espera')(Number(v))} />
+        </VStack>
         <Filas titulo="Pasos de la conversación" detalle="Qué hace primero, qué hace después. Si el cliente pregunta otra cosa, le responde y retoma." nombre="Paso" anadir="Añadir un paso" vacia="" tope={12} ordenable filas={a.pasos} onChange={poner('pasos')}>
           {(p, cambiar, n) => <TextArea label={`Paso ${n + 1}`} placeholder="Ej.: Pregunta qué busca y para qué ocasión." width="100%" rows={1} value={p} onChange={(v) => cambiar(v.slice(0, 500))} />}
         </Filas>
@@ -198,7 +201,7 @@ function Contenido({ marco, inicial, conexion, parte: pedida, sabe }: Props) {
         <VStack gap={4}>
           <VStack gap={0.5}>
             <Heading level={2}>Horario de tu equipo</Heading>
-            <Text color="secondary">El agente contesta a cualquier hora. Este horario limita las citas y le dice al cliente cuándo le responderá una persona.</Text>
+            <Text color="secondary">Limita las citas y le dice al cliente cuándo le responderá una persona.</Text>
           </VStack>
           <VStack gap={2}>
             {DIAS.map(([n, nombre]) => {
@@ -220,13 +223,25 @@ function Contenido({ marco, inicial, conexion, parte: pedida, sabe }: Props) {
           </VStack>
         </VStack>
         <VStack gap={4}>
+          <Heading level={2}>Cuándo contesta el agente</Heading>
+          <RadioList label="Cuándo contesta el agente" isLabelHidden value={a.atiende} onChange={(v: string) => poner('atiende')(v as Agente['atiende'])}>
+            {ATIENDE.map((x) => <RadioListItem key={x.value} value={x.value} label={x.label} description={x.detalle} />)}
+          </RadioList>
+          {a.atiende === 'siempre' ? null : (
+            <TextArea label="Qué dice cuando no le toca contestar" description="La conversación queda esperando por ti. Si está cerrado, añade tu horario." width="100%" rows={2} value={a.mensaje_fuera} onChange={poner('mensaje_fuera')} status={estado('mensaje_fuera', a.mensaje_fuera)} />
+          )}
+        </VStack>
+        <VStack gap={4}>
           <Heading level={2}>Citas</Heading>
           <Switch label="Reservar citas" description="Ofrece las horas libres de tu calendario. Quedan por confirmar hasta que las revises." labelPosition="start" labelSpacing="spread" width="100%" value={a.agenda_citas} onChange={poner('agenda_citas')} />
           {a.agenda_citas ? (
+            <>
+            <Switch label="Dejar que el cliente cambie o cancele su cita" description="Solo la que reservó en esa misma conversación. Si la cambia, vuelve a quedar por confirmar." labelPosition="start" labelSpacing="spread" width="100%" value={a.cambia_citas} onChange={poner('cambia_citas')} />
             <Grid columns={{ minWidth: 220, max: 2 }} gap={4}>
               <Selector label="Cuánto dura cada cita" width="100%" options={DURACIONES.map((m) => ({ value: String(m), label: m < 60 ? `${m} minutos` : m === 60 ? '1 hora' : m === 90 ? 'Hora y media' : `${m / 60} horas` }))} value={String(a.minutos)} onChange={(v) => v && poner('minutos')(Number(v))} />
               <Selector label="Cuánto antes hay que reservar" width="100%" options={ANTICIPACION.map(([h, label]) => ({ value: String(h), label }))} value={String(a.anticipacion)} onChange={(v) => v && poner('anticipacion')(Number(v))} />
             </Grid>
+            </>
           ) : null}
         </VStack>
         <VStack gap={4}>
@@ -238,6 +253,7 @@ function Contenido({ marco, inicial, conexion, parte: pedida, sabe }: Props) {
               <TextArea label="Qué le dice al despedirse" width="100%" rows={2} value={a.mensaje_pasa} onChange={poner('mensaje_pasa')} status={estado('mensaje_pasa', a.mensaje_pasa)} />
             </>
           ) : null}
+          <Selector label="Cuándo vuelve a contestar el agente" description="Después de que tú respondas o de que te pase la conversación. En cada conversación puedes elegir otra cosa." width="100%" options={PAUSAS.map(([h, label]) => ({ value: String(h), label }))} value={String(a.pausa)} onChange={(v) => v && poner('pausa')(Number(v))} />
         </VStack>
       </VStack>
     ),

@@ -1,6 +1,7 @@
 // Lecturas y escrituras de contactos, conversaciones, embudo, citas y agente.
 import { correr, insertar, juntos, todas, una } from './db.ts';
 import { ahora, aTexto, dia } from './fechas.ts';
+import { huella } from './sesion.ts';
 import { AJUSTES, type Agente, type Autor, type Cita, type Contacto, type Conversacion, type Etapa, type Mensaje, type Modo, type Oportunidad } from './tipos.ts';
 
 // ---------- Contactos
@@ -39,7 +40,7 @@ export const borrarPersona = (id: number) =>
 
 // ---------- Conversaciones
 const CONVERSACION = `
-  SELECT v.id, v.contacto_id, c.nombre AS contacto, v.modo, v.motivo, v.actualizada, m.texto AS ultimo, m.autor AS ultimo_autor
+  SELECT v.id, v.contacto_id, c.nombre AS contacto, v.modo, v.motivo, v.vuelve, v.canal, v.actualizada, m.texto AS ultimo, m.autor AS ultimo_autor
   FROM conversaciones v
   LEFT JOIN contactos c ON c.id = v.contacto_id
   JOIN mensajes m ON m.id = (SELECT MAX(id) FROM mensajes WHERE conversacion_id = v.id AND autor <> 'sistema')`;
@@ -53,20 +54,27 @@ export const leerMensajes = (id: number) =>
   todas<Mensaje>('SELECT id, autor, texto, creado FROM mensajes WHERE conversacion_id = ? ORDER BY id', id);
 
 // «permiso»: el aviso de datos que la persona acepta. Se guarda tal como lo leyó, para poder demostrarlo.
-export async function crearConversacion(permiso = '') {
+// «ficha»: la llave con la que esa persona vuelve a su conversación. Aquí solo queda su huella.
+export async function crearConversacion(permiso = '', canal: Conversacion['canal'] = 'prueba', ficha?: string) {
   const { activo, saludo } = await leerAgente();
-  const id = await insertar('INSERT INTO conversaciones (modo, actualizada) VALUES (?, ?)', activo ? 'agente' : 'persona', ahora());
+  const id = await insertar('INSERT INTO conversaciones (modo, actualizada, canal, huella) VALUES (?, ?, ?, ?)', activo ? 'agente' : 'persona', ahora(), canal, ficha ? huella(ficha) : null);
   if (permiso) await agregarMensaje(id, 'sistema', `Aceptó el aviso de datos: «${permiso}»`);
   if (activo && saludo) await agregarMensaje(id, 'agente', saludo);
   return id;
 }
+export const leerPorFicha = (ficha: string) => una<Pick<Conversacion, 'id' | 'canal' | 'modo' | 'vuelve'>>('SELECT id, canal, modo, vuelve FROM conversaciones WHERE huella = ?', huella(ficha));
+// Devuelve el número del mensaje.
 export async function agregarMensaje(conversacion: number, autor: Autor, texto: string) {
   const creado = ahora();
-  await juntos(
+  const [{ id }] = await juntos(
     ['INSERT INTO mensajes (conversacion_id, autor, texto, creado) VALUES (?, ?, ?, ?)', conversacion, autor, texto, creado],
     ['UPDATE conversaciones SET actualizada = ? WHERE id = ?', creado, conversacion],
   );
+  return id;
 }
+// ¿Después de ese mensaje el cliente escribió otro, o contestaste tú?
+export const siguio = async (conversacion: number, mensaje: number) =>
+  !!(await una("SELECT 1 AS si FROM mensajes WHERE conversacion_id = ? AND id > ? AND autor IN ('cliente', 'persona') LIMIT 1", conversacion, mensaje));
 // Respuestas del agente hoy: en total, y a esta persona aunque haya abierto varias conversaciones.
 export const respuestasDeHoy = async (conversacion: number) =>
   (await una<{ dia: number; persona: number }>(
@@ -74,10 +82,15 @@ export const respuestasDeHoy = async (conversacion: number) =>
      FROM mensajes m JOIN conversaciones v ON v.id = m.conversacion_id WHERE m.creado >= ? AND m.autor = 'agente'`,
     conversacion, conversacion, dia(ahora()),
   ))!;
-export const cambiarModo = (id: number, modo: Modo, motivo = '') =>
-  correr('UPDATE conversaciones SET modo = ?, motivo = ? WHERE id = ?', modo, motivo, id);
+export const dentroDe = (horas: number) => (horas ? aTexto(new Date(Date.now() + horas * 3_600_000)) : '');
+// «vuelve»: cuándo sigue el agente. Si no se dice, lo que se eligió en Creación.
+export const cambiarModo = async (id: number, modo: Modo, motivo = '', vuelve?: string) =>
+  correr('UPDATE conversaciones SET modo = ?, motivo = ?, vuelve = ? WHERE id = ?', modo, motivo, modo === 'agente' ? '' : (vuelve ?? dentroDe((await leerAgente()).pausa)), id);
 export async function responderComoPersona(id: number, texto: string) {
-  await cambiarModo(id, 'persona');
+  const v = await leerConversacion(id);
+  const suya = dentroDe((await leerAgente()).pausa);
+  // Si ya la llevabas tú, se respeta lo que elegiste para esta conversación. La pausa se alarga, nunca se acorta.
+  await cambiarModo(id, 'persona', '', v?.modo === 'persona' && !v.motivo ? (v.vuelve && suya > v.vuelve ? suya : v.vuelve) : suya);
   await agregarMensaje(id, 'persona', texto);
 }
 export const borrarConversacion = (id: number) =>

@@ -1,0 +1,10 @@
+---
+import Base from '../plantillas/Base.astro';
+import Web from '../pantallas/Web.tsx';
+import { leerAgente } from '../lib/datos.ts';
+import { marco } from '../lib/marco.ts';
+import { conexion } from '../lib/modelo.ts';
+import { sitioDe } from '../lib/web.ts';
+const [m, agente, c] = await Promise.all([marco('/web'), leerAgente(), conexion()]);
+---
+<Base titulo="Chat para tu página"><Web client:load marco={m} inicial={agente} sitio={sitioDe(Astro.url)} gratis={c.enUso === 'nvidia'} /></Base>

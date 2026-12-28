@@ -12,6 +12,16 @@ export function abierto(r: Reglas, fecha = ahora(), minutos = 0) {
   const f = franja(r, fecha);
   return !!f && fecha >= `${dia(fecha)}T${f.desde}:00` && mas(fecha, minutos) <= `${dia(fecha)}T${f.hasta}:00`;
 }
+// La próxima vez que abre o que cierra. Vacío si esta semana no abre.
+export function proximoCambio(r: Reglas, fecha = ahora()) {
+  for (let n = 0; n < 8; n++) {
+    const d = sumarDias(fecha, n);
+    const f = franja(r, d);
+    const cambio = f && [f.desde, f.hasta].map((h) => `${d}T${h}:00`).find((t) => t > fecha);
+    if (cambio) return cambio;
+  }
+  return '';
+}
 export const primeraReserva = (r: Reglas) => mas(ahora(), r.anticipacion * 60);
 
 // «lunes a viernes de 8:00 a. m. a 5:00 p. m.; sábado de 8:00 a. m. a 12:00 p. m.»
@@ -81,7 +91,7 @@ const MES = `(?:${MESES.join('|')}|january|february|march|april|may|june|july|au
 const UNA_HORA = `(?:las? )?(?:${NUM})(?::\\d\\d)?(?: ?(?:${PARTE}))?`;
 const TRAMOS = new RegExp(`\\b(?:de|desde) ${UNA_HORA} (?:a|hasta) ${UNA_HORA}|\\bentre ${UNA_HORA} y ${UNA_HORA}|\\b${SEMANA} (?:a|hasta) (?:el )?${SEMANA}\\b`, 'g'); // un horario de atención no es una hora elegida
 const HORAS = new RegExp(`(\\blas? )?\\b(${NUM})(?=\\b|[ap]m\\b)(?::(\\d\\d))?( y media| y cuarto)?(?: ?(${PARTE}))?`, 'g');
-const FECHAS = new RegExp(`\\b(?:${SEMANA}|el|dia) (\\d{1,2})\\b|\\b(\\d{1,2})(?:/\\d{1,2}| (?:de )?${MES})\\b|\\b${MES} (\\d{1,2})\\b`, 'g');
+const FECHAS = new RegExp(`\\b(?:${SEMANA}|del?|el|dia) (\\d{1,2})\\b|\\b(\\d{1,2})(?:/\\d{1,2}| (?:de )?${MES})\\b|\\b${MES} (\\d{1,2})\\b`, 'g');
 
 export function nombra(m: Pick<Mensaje, 'autor' | 'texto' | 'creado'>) {
   const horas: string[] = [];
@@ -104,6 +114,26 @@ export function nombra(m: Pick<Mensaje, 'autor' | 'texto' | 'creado'>) {
     for (let n = 0; n < 8; n++) if (nombreDia(sumarDias(m.creado, n)).normalize('NFD').replace(/\p{M}/gu, '') === s) dias.push(sumarDias(m.creado, n));
   return { dias, horas };
 }
+// Quien ya tiene una cita, ¿quiere cambiarla o pide otra además? Si no está claro, hay que preguntárselo. Mira lo que escribió desde la última cita que se guardó, movió o canceló.
+const CANCELA = /\b(cancel|anul|elimin|desmarc)/;
+const CAMBIA = /\b(cambi(a|e|ar|en)(me)?l[ao]\b|cambi(a|e|o|ar) (de |l[ao] |mi |el |es[ao] |su )*(cita|hora|horario|dia|fecha|reserva|turno)\b|cambi(ar|o) (para|al?|por)\b|(muev|mov)(e|er|a)(me)?l[ao]\b|mover (la|mi)\b|reprogram|reagend|aplaz|pospon|(pas|corr|adelant)(a|e|ar|er)(me)?l[ao]\b|(pasar|correr|adelantar) (la|mi) cita|reschedul|(change|move) (my|the) appointment)/;
+type Dicho = Pick<Mensaje, 'autor' | 'texto'>;
+const delCliente = (m: Dicho[]) => sinTildes(m.filter((x) => x.autor === 'cliente').map((x) => x.texto).join(' '));
+const OTRA = /\b(otr[ao]s? (?!hora|dia|momento|fecha)|otr[ao]$|tambien|ademas|segunda|another|also|second)/;
+export function cambiaOAnade(mensajes: Dicho[]): 'cambia' | 'añade' | null {
+  const dice = delCliente(mensajes.slice(mensajes.findLastIndex((m) => m.autor === 'sistema' && /\bcita\b/.test(m.texto)) + 1));
+  return CAMBIA.test(dice) ? 'cambia' : OTRA.test(dice) ? 'añade' : null;
+}
+// ¿Pidió cancelar, o dijo que sí cuando se le preguntó? «¿Puedo cancelar?» es una pregunta, no una orden.
+export function quiereCancelar(mensajes: Dicho[]) {
+  const i = mensajes.findLastIndex((m) => m.autor === 'agente' || m.autor === 'persona');
+  const dice = delCliente(mensajes.slice(i + 1));
+  if (dice.includes('?') || /\bno (l[ao] |me l[ao] |quiero |quise |voy a )*(cancel|anul)/.test(dice)) return false;
+  if (CANCELA.test(dice)) return true;
+  const pregunta = sinTildes(mensajes[i]?.texto ?? '');
+  return CANCELA.test(pregunta) && !CAMBIA.test(pregunta) && !CAMBIA.test(dice) && /^\W*(si|dale|claro|listo|ok|okay|vale|bueno|por favor|correcto|confirmo|hagale|yes|yeah|sim)\b/.test(dice);
+}
+
 export function sinElegir(mensajes: Pick<Mensaje, 'autor' | 'texto' | 'creado'>[], inicio: string): 'día' | 'hora' | null {
   const dichos = mensajes.filter((m) => m.autor !== 'sistema').map(nombra).reverse();
   const dias = dichos.find((d) => d.dias.length)?.dias ?? [];

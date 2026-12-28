@@ -28,6 +28,6 @@ export async function copia(de: string): Promise<{ archivo: string; tipo: string
   if (de !== 'todo') return;
   const tablas = await Promise.all(TABLAS.map(async (t) => [t, await todas(`SELECT * FROM ${t}`)]));
   await correr("INSERT OR REPLACE INTO conexiones (nombre, clave) VALUES ('ultima_copia', ?)", fecha);
-  return { archivo: `${archivo}.json`, tipo: 'application/json', texto: JSON.stringify({ fecha, ...Object.fromEntries(tablas) }, null, 1) };
+  return { archivo: `${archivo}.json`, tipo: 'application/json', texto: JSON.stringify({ fecha, ...Object.fromEntries(tablas) }, (campo, valor) => (campo === 'huella' ? undefined : valor), 1) };
 }
 export const ultimaCopia = async () => (await una<{ clave: string }>("SELECT clave FROM conexiones WHERE nombre = 'ultima_copia'"))?.clave ?? '';

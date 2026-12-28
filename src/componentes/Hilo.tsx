@@ -5,15 +5,16 @@ import { cuando, dia, hora } from '../lib/fechas.ts';
 import type { Mensaje } from '../lib/tipos.ts';
 
 // Los mensajes de una conversación. `yo` es el lado que se ve a la derecha.
-export function Hilo({ mensajes, yo, cliente, hoy, pensando, vacio }: {
+export function Hilo({ mensajes, yo, cliente, agente = 'Agente', hoy, pensando, vacio }: {
   mensajes: Mensaje[];
   yo: 'cliente' | 'equipo';
   cliente: string;
+  agente?: string;
   hoy: string;
   pensando?: boolean;
   vacio?: ReactNode;
 }) {
-  const nombres = { cliente, agente: 'Agente', persona: yo === 'equipo' ? 'Tú' : 'Equipo' };
+  const nombres = { cliente, agente, persona: yo === 'equipo' ? 'Tú' : 'Equipo' };
   return (
     <ChatMessageList isStreaming={pensando} emptyState={vacio} align="top">
       {mensajes.map((m) =>
@@ -28,7 +29,7 @@ export function Hilo({ mensajes, yo, cliente, hoy, pensando, vacio }: {
         ),
       )}
       {pensando ? (
-        <ChatMessage key="pensando" sender="assistant" name="Agente">
+        <ChatMessage key="pensando" sender="assistant" name={agente}>
           <ChatMessageBubble variant="ghost">
             <span className="t-shimmer" data-text="Escribiendo…">Escribiendo…</span>
           </ChatMessageBubble>

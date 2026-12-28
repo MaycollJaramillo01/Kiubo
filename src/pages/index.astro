@@ -26,6 +26,7 @@ const pasos = [
   { titulo: 'Enséñale lo que más te preguntan', detalle: 'Precios, horarios y ubicación en Conocimiento.', ruta: '/conocimiento', hecho: articulos.some((a) => a.activo) },
   { titulo: 'Completa el aviso de datos', detalle: 'Quién responde por los datos de tus clientes. Lo pide la ley.', ruta: '/agente?parte=permiso', hecho: !agente.pide_permiso || !faltaEnElAviso(agente).length },
   { titulo: 'Habla con él', detalle: 'Escríbele como lo haría un cliente.', ruta: '/agente', hecho: conversaciones.length > 0 },
+  { titulo: 'Pon el chat en tu página', detalle: 'Se pega una línea de código, o compartes un enlace.', ruta: '/web', hecho: agente.web_activo },
 ];
 ---
 <Base titulo="Hoy">

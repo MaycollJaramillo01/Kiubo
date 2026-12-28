@@ -1,6 +1,6 @@
 # Kiubo
 
-Un agente de IA que atiende a tus clientes, y la plataforma para manejarlo: contactos, conversaciones, ventas y citas.
+Un agente de IA que atiende a tus clientes desde tu página web, y la plataforma para manejarlo: contactos, conversaciones, ventas y citas.
 
 Qué hace cada módulo y qué sigue: [MODULOS.md](MODULOS.md).
 
@@ -36,6 +36,14 @@ Vercel borra los archivos después de cada uso, así que allí los datos se guar
 - [ ] Activa el segundo paso para entrar y los avisos al celular en **Seguridad y datos**.
 - [ ] Pasa a Vercel Pro: el plan gratuito no permite uso comercial.
 
+### Poner el chat en tu página
+
+1. En **Chat para tu página**, enciende el chat y guarda.
+2. Copia la línea que aparece y pégala en tu página, justo antes de `</body>`. Hazlo desde tu Kiubo publicado: la de tu computadora solo funciona ahí.
+3. Si no tienes página, comparte el enlace que termina en `/chat`.
+
+Si cambias el color o el texto, se actualiza solo en unos minutos. Si tu sitio limita qué código puede cargar (CSP), permite la dirección de tu Kiubo en `script-src` y `frame-src`.
+
 ### Si no puedes entrar
 
 - **Olvidaste la contraseña:** añade la variable `CLAVE_ACCESO` con una nueva y vuelve a publicar. Esa manda sobre la que creaste.
@@ -58,7 +66,7 @@ El archivo sirve para no perder la información; todavía no hay un botón para 
 | `npm run dev` | Trabajar en tu computadora |
 | `npm run build` | Revisar y preparar la versión para publicar |
 | `npm start` | Iniciar la versión preparada |
-| `npm run pruebas` | Comprobar agente, citas, permisos, límites, copias y acceso sin gastar en el modelo de IA |
+| `npm run pruebas` | Comprobar agente, citas, chat público, permisos, límites, copias y acceso sin gastar en el modelo de IA |
 | `npm run tema` | Aplicar cambios de color o letra hechos en `src/tema/origen/cluster.ts` |
 
 ## Cambiar de modelo

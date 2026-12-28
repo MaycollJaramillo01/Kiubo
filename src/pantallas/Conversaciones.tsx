@@ -16,13 +16,15 @@ import { List, ListItem } from '@astryxdesign/core/List';
 import { MetadataList, MetadataListItem } from '@astryxdesign/core/MetadataList';
 import { MoreMenu } from '@astryxdesign/core/MoreMenu';
 import { SegmentedControl, SegmentedControlItem } from '@astryxdesign/core/SegmentedControl';
+import { Selector } from '@astryxdesign/core/Selector';
 import { Text } from '@astryxdesign/core/Text';
 import { Token } from '@astryxdesign/core/Token';
 import { ArrowLeftIcon } from '@heroicons/react/24/outline';
 import { useEnvio } from '../componentes/Ficha.tsx';
 import { Hilo } from '../componentes/Hilo.tsx';
 import { Marco } from '../componentes/Marco.tsx';
-import { cuando } from '../lib/fechas.ts';
+import { cuando, dia, hora } from '../lib/fechas.ts';
+import { NO_ESCRIBIR, PAUSAS } from '../lib/tipos.ts';
 import type { Contacto, Conversacion, Marco as DatosMarco, Mensaje, Modo } from '../lib/tipos.ts';
 
 export interface Abierta { conversacion: Conversacion; mensajes: Mensaje[]; contacto?: Contacto }
@@ -74,6 +76,11 @@ function Contenido({ inicial, abiertaInicial, hoy, contar }: { inicial: Conversa
     await enviar(actions.conversaciones.modo, { id: v.id, modo });
     await refrescar();
   }
+  async function volver(horas: number) {
+    if (!v) return;
+    await enviar(actions.conversaciones.modo, { id: v.id, modo: 'persona', horas }, horas ? 'El agente volverá solo.' : 'El agente espera a que lo actives.');
+    await refrescar();
+  }
   async function responder(texto: string) {
     if (!v || enviando || !texto.trim()) return;
     const r = await enviar(actions.conversaciones.responder, { id: v.id, texto });
@@ -119,7 +126,7 @@ function Contenido({ inicial, abiertaInicial, hoy, contar }: { inicial: Conversa
                   description={`${c.ultimo_autor === 'agente' ? 'Agente: ' : c.ultimo_autor === 'persona' ? 'Tú: ' : ''}${c.ultimo}`}
                   endContent={
                     <VStack gap={0.5} hAlign="end">
-                      <Text type="supporting" color="secondary">{cuando(c.actualizada, hoy)}</Text>
+                      <Text type="supporting" color="secondary">{c.canal === 'prueba' ? 'Prueba, ' : ''}{cuando(c.actualizada, hoy)}</Text>
                       {espera(c) ? <Badge variant="warning" label="Te espera" /> : null}
                     </VStack>
                   }
@@ -163,7 +170,24 @@ function Contenido({ inicial, abiertaInicial, hoy, contar }: { inicial: Conversa
             key={v.id}
             composer={
               <VStack gap={2}>
+                {abierta.contacto?.etiquetas.includes(NO_ESCRIBIR) ? <Banner status="error" title="Pidió que no le escriban más" description="Escríbele solo si vuelve a buscarte. Si cambió de idea, quita la etiqueta «no escribir» en su contacto." /> : null}
                 {v.motivo ? <Banner status="warning" title="El agente te pasó esta conversación" description={v.motivo} /> : null}
+                {v.modo === 'persona' ? (
+                  <HStack gap={2} vAlign="center">
+                    <Text type="supporting" color="secondary">El agente vuelve</Text>
+                    <Selector
+                      label="Cuándo vuelve el agente"
+                      isLabelHidden
+                      size="sm"
+                      options={[
+                        ...(v.vuelve ? [{ value: 'puesta', label: !(v.vuelve > hoy) ? 'Con el próximo mensaje' : dia(v.vuelve) === dia(hoy) ? `Hoy, ${hora(v.vuelve)}` : `${cuando(v.vuelve, hoy)}, ${hora(v.vuelve)}` }] : []),
+                        ...PAUSAS.map(([h, label]) => ({ value: String(h), label })),
+                      ]}
+                      value={v.vuelve ? 'puesta' : '0'}
+                      onChange={(x) => x && x !== 'puesta' && void volver(Number(x))}
+                    />
+                  </HStack>
+                ) : null}
                 <ChatComposer
                   elevation="none"
                   value={borrador}

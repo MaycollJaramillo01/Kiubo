@@ -42,6 +42,16 @@ export const MOMENTOS = [
   { value: 'interes', label: 'Cuando muestre interés', orden: 'Pídelos cuando la persona muestre interés, no antes.' },
   { value: 'final', label: 'Antes de reservar o de pasarla a tu equipo', orden: 'Pídelos justo antes de reservar una cita o de pasar la conversación al equipo.' },
 ] as const;
+export const ATIENDE = [
+  { value: 'siempre', label: 'Siempre', detalle: 'De día, de noche y los días que cierras.' },
+  { value: 'abierto', label: 'Solo cuando tu equipo atiende', detalle: 'Fuera de ese horario contesta con un mensaje fijo y te la deja a ti.' },
+  { value: 'cerrado', label: 'Solo cuando tu equipo no atiende', detalle: 'En tu horario contestas tú.' },
+] as const;
+// Cuánto espera el agente por si la persona escribe algo más, en segundos.
+export const ESPERAS = [[2, 'Enseguida'], [4, '4 segundos'], [8, '8 segundos']] as const;
+// Cuánto dura la pausa cuando contestas tú, en horas. Cero: hasta que tú lo actives.
+export const PAUSAS = [[0, 'Cuando yo lo active'], [1, 'En 1 hora'], [4, 'En 4 horas'], [24, 'En 1 día'], [72, 'En 3 días']] as const;
+export const NO_ESCRIBIR = 'no escribir'; // etiqueta de quien pidió que no le escriban más
 type Uno<T extends readonly { value: string }[]> = T[number]['value'];
 
 // Hasta este tamaño el agente lee toda la base en cada respuesta. Si crece más, busca lo relevante.
@@ -71,6 +81,8 @@ export interface Conversacion {
   contacto: string | null;
   modo: Modo;
   motivo: string;
+  vuelve: string; // cuándo vuelve a contestar el agente. Vacío: cuando tú lo actives
+  canal: 'prueba' | 'web';
   actualizada: string;
   ultimo: string;
   ultimo_autor: Autor;
@@ -125,8 +137,13 @@ export interface Agente {
   minutos: number;
   anticipacion: number; // horas
   horario: (Franja | null)[]; // siete días, del domingo (0) al sábado (6)
+  cambia_citas: boolean;
+  atiende: Uno<typeof ATIENDE>;
+  mensaje_fuera: string;
+  espera: number;
   cuando_pasa: string;
   mensaje_pasa: string;
+  pausa: number;
   pide_permiso: boolean;
   responsable: string; // quién responde por los datos de los clientes
   direccion: string;
@@ -135,6 +152,9 @@ export interface Agente {
   politica_desde: string; // lo pone el servidor cuando cambia algo de lo anterior
   tope_persona: number; // respuestas al día
   tope_dia: number;
+  web_activo: boolean; // el chat para tu página
+  web_titulo: string;
+  web_color: string;
 }
 export interface Falla {
   id: number;
@@ -162,8 +182,10 @@ export const AJUSTES = {
   horario: [null, laborable, laborable, laborable, laborable, laborable, null],
   cuando_pasa: 'Pide hablar con una persona.\nEstá molesto o tiene un reclamo.\nNecesita un dato que no está en Conocimiento para decidirse.',
   mensaje_pasa: 'Te paso con alguien del equipo. Te escribe por aquí en cuanto pueda.',
+  cambia_citas: true, atiende: 'siempre', mensaje_fuera: 'Recibimos tu mensaje. Alguien del equipo te contesta por aquí.', espera: 4, pausa: 0,
   pide_permiso: true, responsable: '', direccion: '', correo_datos: '', telefono_datos: '', politica_desde: '',
   tope_persona: 30, tope_dia: 500,
+  web_activo: false, web_titulo: 'Escríbenos', web_color: '#1b6c80',
 } satisfies Partial<Agente>;
 // Lo que redacta las respuestas. Para añadir otro: una línea aquí y su forma de pedir en modelo.ts.
 export const MODELOS = [
@@ -178,7 +200,8 @@ export interface Conexion {
 }
 // Lo que el servidor va enviando mientras el agente responde.
 export type Evento =
-  | { tipo: 'conversacion'; id: number }
+  | { tipo: 'conversacion'; ficha: string } // la llave de esta conversación: quien la tiene puede seguirla
+  | { tipo: 'sigue' } // escribió algo más: contesta la solicitud de ese otro mensaje
   | { tipo: 'texto'; texto: string }
   | { tipo: 'accion'; texto: string }
   | { tipo: 'espera' }

@@ -13,6 +13,11 @@ export const dinero = (valor: number, moneda: string) =>
 
 export const contar = (n: number, uno: string, varios: string) => `${n} ${n === 1 ? uno : varios}`;
 
+export function useCopiar() {
+  const avisar = useToast();
+  return (texto: string) => navigator.clipboard.writeText(texto).then(() => avisar({ body: 'Copiado.', uniqueID: 'copiado' }), () => avisar({ type: 'error', body: 'No se pudo copiar. Selecciónalo y cópialo a mano.' }));
+}
+
 // Si cierra o cambia de pantalla sin guardar, el navegador pregunta antes de perder lo escrito.
 export function useAvisoAlSalir(pendiente: boolean) {
   useEffect(() => {

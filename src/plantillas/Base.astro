@@ -4,7 +4,7 @@ import '@astryxdesign/core/reset.css';
 import '@astryxdesign/core/astryx.css';
 import '../tema/cluster.css';
 import '../estilos.css';
-const { titulo } = Astro.props;
+const { titulo, sitio = 'Kiubo' } = Astro.props; // «sitio»: en lo que ven los clientes, el nombre de tu negocio
 ---
 <!doctype html>
 <html lang="es">
@@ -12,7 +12,7 @@ const { titulo } = Astro.props;
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <meta name="robots" content="noindex" />
-    <title>{titulo} · Kiubo</title>
+    <title>{sitio ? `${titulo} · ${sitio}` : titulo}</title>
     <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
     <Font cssVariable="--fuente-plex" preload />
   </head>

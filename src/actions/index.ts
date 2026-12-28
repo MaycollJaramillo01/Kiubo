@@ -6,7 +6,7 @@ import { hora, normalizar } from '../lib/fechas.ts';
 import { activarSegundo, cambiarClave, cerrarAcceso, cerrarLosDemas, DURACION, entrar, estrenar, GALLETA, listarAccesos, prepararSegundo, quitarSegundo, salir } from '../lib/sesion.ts';
 import { activarAvisos, olvidarFallas, probarAviso } from '../lib/avisos.ts';
 import { conexion, elegirModelo, guardarClave, problemaConLaClave } from '../lib/modelo.ts';
-import { ETAPAS, LARGOS, MINIMO_CLAVE, MODELOS, MOMENTOS, OBJETIVOS, PIDE, TONOS, TRATOS } from '../lib/tipos.ts';
+import { ATIENDE, ETAPAS, LARGOS, MINIMO_CLAVE, MODELOS, MOMENTOS, OBJETIVOS, PIDE, TONOS, TRATOS } from '../lib/tipos.ts';
 
 const id = z.number().int().positive();
 const texto = (tope: number) => z.string().trim().max(tope, `Máximo ${tope} caracteres`);
@@ -170,8 +170,13 @@ export const server = {
         minutos: z.number().int().min(5).max(480),
         anticipacion: z.number().int().min(0).max(336),
         horario: z.array(z.object({ desde: media, hasta: media }).refine((f) => f.desde < f.hasta, 'La hora de cierre va después de la de apertura').nullable()).length(7),
+        cambia_citas: z.boolean(),
+        atiende: uno(ATIENDE),
+        mensaje_fuera: requerido(500, 'Escribe qué le dice al cliente'),
+        espera: z.number().int().min(1).max(10),
         cuando_pasa: texto(2000),
         mensaje_pasa: texto(500),
+        pausa: z.number().int().min(0).max(720),
         pide_permiso: z.boolean(),
         responsable: texto(160),
         direccion: texto(200),
@@ -180,7 +185,16 @@ export const server = {
         tope_persona: z.number().int().min(1).max(1000),
         tope_dia: z.number().int().min(1).max(100_000),
       }),
-      handler: (a) => datos.guardarAgente(a),
+      // El chat para tu página se cambia en otra pantalla: aquí se deja como esté.
+      handler: async (a) => datos.guardarAgente({ ...(await datos.leerAgente()), ...a }),
+    }),
+    web: defineAction({
+      input: z.object({
+        web_activo: z.boolean(),
+        web_titulo: requerido(30, 'Escribe un título'),
+        web_color: z.string().regex(/^#[0-9a-f]{6}$/i, 'Elige un color'),
+      }),
+      handler: async (w) => datos.guardarAgente({ ...(await datos.leerAgente()), ...w }),
     }),
   },
 
@@ -238,8 +252,9 @@ export const server = {
       },
     }),
     modo: defineAction({
-      input: z.object({ id, modo: z.enum(['agente', 'persona']) }),
-      handler: ({ id, modo }) => datos.cambiarModo(id, modo),
+      // «horas»: cuándo vuelve el agente. Cero: cuando tú lo actives. Sin decirlo, lo que se eligió en Creación.
+      input: z.object({ id, modo: z.enum(['agente', 'persona']), horas: z.number().int().min(0).max(720).optional() }),
+      handler: async ({ id, modo, horas }) => (horas === undefined ? datos.cambiarModo(id, modo) : datos.cambiarModo(id, modo, (await datos.leerConversacion(id))?.motivo, datos.dentroDe(horas))),
     }),
     borrar: borrar(datos.borrarConversacion),
   },

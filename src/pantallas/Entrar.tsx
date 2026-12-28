@@ -7,7 +7,8 @@ import { Heading } from '@astryxdesign/core/Heading';
 import { HStack, VStack } from '@astryxdesign/core/Layout';
 import { Text } from '@astryxdesign/core/Text';
 import { TextInput } from '@astryxdesign/core/TextInput';
-import { Entorno, Marca } from '../componentes/Marco.tsx';
+import { Entorno } from '../componentes/Entorno.tsx';
+import { Marca } from '../componentes/Marco.tsx';
 import { MINIMO_CLAVE } from '../lib/tipos.ts';
 
 // `estreno`: todavía no hay contraseña, así que la crea quien abre la página por primera vez.

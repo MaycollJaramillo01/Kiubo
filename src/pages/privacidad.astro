@@ -4,4 +4,4 @@ import Privacidad from '../pantallas/Privacidad.tsx';
 import { leerAgente } from '../lib/datos.ts';
 const a = await leerAgente();
 ---
-<Base titulo="Cómo cuidamos tus datos"><Privacidad {a} /></Base>
+<Base titulo="Cómo cuidamos tus datos" sitio={a.responsable}><Privacidad {a} /></Base>

@@ -2,7 +2,7 @@ import { Heading } from '@astryxdesign/core/Heading';
 import { HStack, VStack } from '@astryxdesign/core/Layout';
 import { Text } from '@astryxdesign/core/Text';
 import type { ReactNode } from 'react';
-import { Entorno } from '../componentes/Marco.tsx';
+import { Entorno } from '../componentes/Entorno.tsx';
 import { fechaLarga } from '../lib/fechas.ts';
 import { contactoDeDatos } from '../lib/permiso.ts';
 import type { Agente } from '../lib/tipos.ts';

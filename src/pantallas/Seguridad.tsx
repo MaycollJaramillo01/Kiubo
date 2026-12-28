@@ -10,8 +10,7 @@ import { List, ListItem } from '@astryxdesign/core/List';
 import { StatusDot } from '@astryxdesign/core/StatusDot';
 import { Text } from '@astryxdesign/core/Text';
 import { TextInput } from '@astryxdesign/core/TextInput';
-import { useToast } from '@astryxdesign/core/Toast';
-import { useEnvio } from '../componentes/Ficha.tsx';
+import { useCopiar, useEnvio } from '../componentes/Ficha.tsx';
 import { Marco, Pantalla } from '../componentes/Marco.tsx';
 import { aTexto, cuando } from '../lib/fechas.ts';
 import { MINIMO_CLAVE, type Acceso, type Marco as DatosMarco } from '../lib/tipos.ts';
@@ -31,11 +30,6 @@ const Estado = ({ bien, children }: { bien: boolean; children: string }) => (
     <Text>{children}</Text>
   </HStack>
 );
-function useCopiar() {
-  const avisar = useToast();
-  return (texto: string) => navigator.clipboard.writeText(texto).then(() => avisar({ body: 'Copiado.', uniqueID: 'copiado' }), () => avisar({ type: 'error', body: 'No se pudo copiar. Selecciónalo y cópialo a mano.' }));
-}
-
 function SegundoPaso({ inicial }: { inicial: boolean }) {
   const [puesto, setPuesto] = useState(inicial);
   const [nuevo, setNuevo] = useState<{ letras: string; qr: string } | null>(null);
@@ -174,7 +168,7 @@ function Avisos({ inicial }: { inicial: string }) {
     if (r.bien) setCanal(r.dato);
   };
   return (
-    <Parte titulo="Avisos a tu celular" detalle="Te llega un aviso cuando el agente no puede contestar o llega al tope del día. Como mucho uno cada media hora, y sin datos de tus clientes.">
+    <Parte titulo="Avisos a tu celular" detalle="Te llega un aviso cuando un cliente te espera, cuando reserva, cambia o cancela una cita, y cuando el agente no puede contestar. No llevan datos de tus clientes.">
       {canal ? (
         <VStack gap={4}>
           <Estado bien>Encendidos.</Estado>
@@ -192,7 +186,7 @@ function Avisos({ inicial }: { inicial: string }) {
         </VStack>
       ) : (
         <HStack gap={3} vAlign="center" wrap="wrap">
-          <Estado bien={false}>Apagados. Las fallas solo se ven en Hoy.</Estado>
+          <Estado bien={false}>Apagados. Todo se ve en Hoy, pero tienes que entrar a mirarlo.</Estado>
           <Button label="Activar los avisos" variant="primary" isLoading={enviando} onClick={() => void activar(true)} />
         </HStack>
       )}

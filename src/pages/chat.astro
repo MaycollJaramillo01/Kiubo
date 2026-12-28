@@ -1,0 +1,13 @@
+---
+import Base from '../plantillas/Base.astro';
+import Visita from '../pantallas/Visita.tsx';
+import { leerAgente } from '../lib/datos.ts';
+import { ahora } from '../lib/fechas.ts';
+import { avisoDeDatos } from '../lib/permiso.ts';
+// Lo que ve un cliente, dentro de tu página o abriendo el enlace.
+const a = await leerAgente();
+if (!a.web_activo) Astro.response.status = 404;
+---
+<Base titulo={a.web_titulo || 'Escríbenos'} sitio={a.responsable}>
+  <Visita client:load abierto={a.web_activo} titulo={a.web_titulo || 'Escríbenos'} agente={a.nombre} color={a.web_color} saludo={a.activo ? a.saludo : ''} aviso={a.pide_permiso ? avisoDeDatos(a) : ''} hoy={ahora()} />
+</Base>

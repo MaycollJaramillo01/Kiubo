@@ -1,7 +1,8 @@
 import { defineMiddleware } from 'astro:middleware';
 import { GALLETA, sesionValida } from './lib/sesion.ts';
 
-const PUBLICAS = ['/entrar', '/privacidad', '/_actions/entrar', '/_actions/estrenar'];
+// «/api/chat» decide por su cuenta: el chat de prueba pide sesión y el de tu página no.
+const PUBLICAS = ['/entrar', '/privacidad', '/chat', '/burbuja.js', '/api/chat', '/_actions/entrar', '/_actions/estrenar'];
 
 export const onRequest = defineMiddleware(async (ctx, next) => {
   const ruta = ctx.url.pathname.replace(/\/$/, '') || '/';
@@ -11,7 +12,7 @@ export const onRequest = defineMiddleware(async (ctx, next) => {
     return ctx.redirect('/entrar');
   }
   const r = await next();
-  r.headers.set('X-Frame-Options', 'DENY');
+  if (ruta !== '/chat') r.headers.set('X-Frame-Options', 'DENY'); // el chat sí va dentro de otras páginas
   r.headers.set('X-Content-Type-Options', 'nosniff');
   r.headers.set('Referrer-Policy', 'same-origin');
   return r;

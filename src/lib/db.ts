@@ -84,6 +84,7 @@ Si no sabes algo, dilo y ofrece pasar la conversación a una persona.',
   CREATE TABLE IF NOT EXISTS accesos (id INTEGER PRIMARY KEY, huella TEXT NOT NULL UNIQUE, expira INTEGER NOT NULL, abierta TEXT NOT NULL, equipo TEXT NOT NULL);
   DROP TABLE IF EXISTS sesiones; -- la de antes de saber desde qué equipo se entró
   CREATE TABLE IF NOT EXISTS intentos (momento INTEGER NOT NULL);
+  CREATE TABLE IF NOT EXISTS visitas (huella TEXT NOT NULL, nueva INTEGER NOT NULL, momento INTEGER NOT NULL);
   CREATE TABLE IF NOT EXISTS conexiones (nombre TEXT PRIMARY KEY, clave TEXT NOT NULL);
   CREATE TABLE IF NOT EXISTS fallas (id INTEGER PRIMARY KEY, momento TEXT NOT NULL, conversacion INTEGER NOT NULL, texto TEXT NOT NULL);
 `;
@@ -141,3 +142,12 @@ export const todas = async <T>(...orden: Orden) => (await motor([orden]))[0].fil
 export const una = async <T>(...orden: Orden) => (await todas<T>(...orden))[0] as T | undefined;
 export const correr = async (...orden: Orden) => void (await motor([orden]));
 export const insertar = async (...orden: Orden) => (await motor([orden]))[0].id;
+
+// Columnas que llegaron después. A una base que ya existe hay que añadírselas.
+const tiene = await todas<{ name: string }>("SELECT name FROM pragma_table_info('conversaciones')");
+for (const [columna, tipo] of [['canal', "TEXT NOT NULL DEFAULT 'prueba'"], ['huella', 'TEXT'], ['vuelve', "TEXT NOT NULL DEFAULT ''"]])
+  if (!tiene.some((c) => c.name === columna))
+    await correr(`ALTER TABLE conversaciones ADD COLUMN ${columna} ${tipo}`).catch((error) => {
+      if (!/duplicate column/i.test(String(error))) throw error; // otro arranque la añadió al mismo tiempo
+    });
+await correr('CREATE UNIQUE INDEX IF NOT EXISTS conversaciones_por_huella ON conversaciones(huella)');

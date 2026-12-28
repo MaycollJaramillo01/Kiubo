@@ -3,18 +3,14 @@ import { actions } from 'astro:actions';
 import { AppShell } from '@astryxdesign/core/AppShell';
 import { Badge } from '@astryxdesign/core/Badge';
 import { Heading } from '@astryxdesign/core/Heading';
-import { InternationalizationProvider } from '@astryxdesign/core/i18n';
-import { LayerProvider } from '@astryxdesign/core/Layer';
 import { HStack, Layout, LayoutContent, LayoutHeader, VStack } from '@astryxdesign/core/Layout';
 import { SideNav, SideNavHeading, SideNavItem, SideNavSection } from '@astryxdesign/core/SideNav';
 import { Text } from '@astryxdesign/core/Text';
-import { Theme } from '@astryxdesign/core/theme';
-import es from '@astryxdesign/core/locales/es-ES.generated.js';
 import {
   AdjustmentsHorizontalIcon, ArrowRightStartOnRectangleIcon, BookOpenIcon, CalendarDaysIcon,
-  ChatBubbleLeftRightIcon, HomeIcon, ShieldCheckIcon, UsersIcon, ViewColumnsIcon,
+  ChatBubbleLeftRightIcon, CodeBracketIcon, HomeIcon, ShieldCheckIcon, UsersIcon, ViewColumnsIcon,
 } from '@heroicons/react/24/outline';
-import { clusterTheme } from '../tema/cluster.js';
+import { Entorno } from './Entorno.tsx';
 import type { Marco as DatosMarco } from '../lib/tipos.ts';
 
 const GESTION = [
@@ -28,6 +24,7 @@ const CUENTA = { ruta: '/seguridad', nombre: 'Seguridad y datos', icono: ShieldC
 const AGENTE = [
   { ruta: '/agente', nombre: 'Creación', icono: AdjustmentsHorizontalIcon },
   { ruta: '/conocimiento', nombre: 'Conocimiento', icono: BookOpenIcon },
+  { ruta: '/web', nombre: 'Chat para tu página', icono: CodeBracketIcon },
 ];
 
 export const Marca = ({ lado = 24 }: { lado?: number }) => (
@@ -36,14 +33,6 @@ export const Marca = ({ lado = 24 }: { lado?: number }) => (
     <circle cx="17.5" cy="9.5" r="3" />
     <circle cx="12.5" cy="17.5" r="4" />
   </svg>
-);
-
-export const Entorno = ({ children }: { children: ReactNode }) => (
-  <InternationalizationProvider locale="es-ES" messages={{ 'es-ES': es }}>
-    <Theme theme={clusterTheme} mode="light">
-      <LayerProvider>{children}</LayerProvider>
-    </Theme>
-  </InternationalizationProvider>
 );
 
 export function Marco({ marco, children }: { marco: DatosMarco; children: ReactNode }) {

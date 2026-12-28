@@ -6,8 +6,9 @@ import type { Acceso } from './tipos.ts';
 
 export const GALLETA = 'sesion';
 export const DURACION = 60 * 60 * 24 * 30; // 30 días, en segundos
-const huella = (t: string) => createHash('sha256').update(t).digest();
-const iguales = (a: string, b: string) => timingSafeEqual(huella(a), huella(b));
+const resumen = (t: string) => createHash('sha256').update(t).digest();
+export const huella = (t: string) => resumen(t).toString('hex');
+const iguales = (a: string, b: string) => timingSafeEqual(resumen(a), resumen(b));
 
 // La contraseña se crea en pantalla la primera vez y se guarda cifrada, sin forma de leerla.
 // Si CLAVE_ACCESO está en la configuración, manda esa: sirve también para volver a entrar si se olvida.
@@ -35,6 +36,22 @@ async function puedeIntentar() {
     ['INSERT INTO intentos (momento) SELECT ? WHERE (SELECT COUNT(*) FROM intentos) < 10 RETURNING momento', ya],
   );
   return filas.length > 0;
+}
+
+// Freno del chat público. Es amplio porque en los celulares muchas personas salen a internet por la misma dirección.
+// ponytail: probando todas las direcciones se puede dar la vuelta a una huella. Dura minutos; añadirle una sal si se guardara más.
+// De cada visita solo queda la huella de su dirección. Pasados diez minutos, la siguiente visita la borra.
+const RATO = 10 * 60_000;
+export async function vaMuyRapido(direccion: string, nueva: boolean) {
+  const ya = Date.now();
+  const suya = huella(direccion);
+  const [, , { filas }] = await juntos(
+    ['DELETE FROM visitas WHERE momento < ?', ya - RATO],
+    ['INSERT INTO visitas (huella, nueva, momento) VALUES (?, ?, ?)', suya, Number(nueva), ya],
+    ['SELECT COUNT(*) AS mensajes, SUM(nueva) AS nuevas FROM visitas WHERE huella = ?', suya],
+  );
+  const { mensajes, nuevas } = filas[0] as { mensajes: number; nuevas: number };
+  return mensajes > 80 || nuevas > 20;
 }
 
 async function esLaClave(clave: string) {
@@ -89,7 +106,7 @@ async function codigoVale(escrito: string) {
   if (turno !== undefined)
     return !!(await una("INSERT INTO conexiones (nombre, clave) VALUES ('segundo_ultimo', ?) ON CONFLICT (nombre) DO UPDATE SET clave = excluded.clave WHERE CAST(conexiones.clave AS INTEGER) < ? RETURNING nombre", String(turno), turno));
   const guardados = await leer('recuperacion');
-  const quedan = (JSON.parse(guardados ?? '[]') as string[]).filter((h) => h !== huella(codigo).toString('hex'));
+  const quedan = (JSON.parse(guardados ?? '[]') as string[]).filter((h) => h !== huella(codigo));
   if (!guardados || JSON.stringify(quedan) === guardados) return false;
   return !!(await una("UPDATE conexiones SET clave = ? WHERE nombre = 'recuperacion' AND clave = ? RETURNING nombre", JSON.stringify(quedan), guardados));
 }
@@ -111,7 +128,7 @@ export async function activarSegundo(escrito: string): Promise<{ codigos: string
   await juntos(
     ["INSERT OR REPLACE INTO conexiones (nombre, clave) VALUES ('segundo', ?)", secreto],
     ["INSERT OR REPLACE INTO conexiones (nombre, clave) VALUES ('segundo_ultimo', ?)", String(turno)],
-    ["INSERT OR REPLACE INTO conexiones (nombre, clave) VALUES ('recuperacion', ?)", JSON.stringify(codigos.map((c) => huella(c).toString('hex')))],
+    ["INSERT OR REPLACE INTO conexiones (nombre, clave) VALUES ('recuperacion', ?)", JSON.stringify(codigos.map((c) => huella(c)))],
     ["DELETE FROM conexiones WHERE nombre = 'segundo_pendiente'"],
     ['DELETE FROM intentos'],
   );
@@ -133,16 +150,16 @@ async function abrirSesion(navegador: string) {
   const ficha = randomBytes(32).toString('base64url');
   await juntos(
     ['DELETE FROM accesos WHERE expira < ?', ya],
-    ['INSERT INTO accesos (huella, expira, abierta, equipo) VALUES (?, ?, ?, ?)', huella(ficha).toString('hex'), ya + DURACION * 1000, ahora(), equipoDe(navegador)],
+    ['INSERT INTO accesos (huella, expira, abierta, equipo) VALUES (?, ?, ?, ?)', huella(ficha), ya + DURACION * 1000, ahora(), equipoDe(navegador)],
   );
   return ficha;
 }
 export const sesionValida = async (ficha?: string) =>
-  !!ficha && !!(await una('SELECT 1 FROM accesos WHERE huella = ? AND expira > ?', huella(ficha).toString('hex'), Date.now()));
+  !!ficha && !!(await una('SELECT 1 FROM accesos WHERE huella = ? AND expira > ?', huella(ficha), Date.now()));
 export const salir = async (ficha?: string) => {
-  if (ficha) await correr('DELETE FROM accesos WHERE huella = ?', huella(ficha).toString('hex'));
+  if (ficha) await correr('DELETE FROM accesos WHERE huella = ?', huella(ficha));
 };
 export const listarAccesos = async (ficha = '') =>
-  (await todas<Omit<Acceso, 'esta'> & { esta: number }>('SELECT id, abierta, equipo, huella = ? AS esta FROM accesos WHERE expira > ? ORDER BY esta DESC, id DESC', huella(ficha).toString('hex'), Date.now())).map((a): Acceso => ({ ...a, esta: !!a.esta }));
+  (await todas<Omit<Acceso, 'esta'> & { esta: number }>('SELECT id, abierta, equipo, huella = ? AS esta FROM accesos WHERE expira > ? ORDER BY esta DESC, id DESC', huella(ficha), Date.now())).map((a): Acceso => ({ ...a, esta: !!a.esta }));
 export const cerrarAcceso = (id: number) => correr('DELETE FROM accesos WHERE id = ?', id);
-export const cerrarLosDemas = (ficha = '') => correr('DELETE FROM accesos WHERE huella <> ?', huella(ficha).toString('hex'));
+export const cerrarLosDemas = (ficha = '') => correr('DELETE FROM accesos WHERE huella <> ?', huella(ficha));

@@ -76,3 +76,18 @@ body { font-family: var(--font-family-body); }
 .lista { margin: 0; list-style: disc; padding-inline-start: var(--spacing-5); display: grid; gap: var(--spacing-1); }
 .codigos { margin: 0; padding: 0; list-style: none; display: grid; grid-template-columns: repeat(auto-fill, minmax(8.5rem, 1fr)); gap: var(--spacing-2); font-variant-numeric: tabular-nums; font-weight: 600; }
 .qr { display: block; border: 1px solid var(--color-border); border-radius: var(--radius-inner); }
+
+/* El chat para tu página: ocupa todo su marco. Tu color va en la franja de arriba y en los botones. */
+.visita { height: 100dvh; background: var(--color-background-surface); --color-accent: var(--marca); --color-on-accent: var(--marca-tinta); }
+@media (min-width: 720px) { .visita { max-width: 720px; margin-inline: auto; border-inline: 1px solid var(--color-border); } }
+.visita-cabecera { display: flex; align-items: center; gap: var(--spacing-1); min-height: 3.5rem; padding: var(--spacing-2) var(--spacing-2) var(--spacing-2) var(--spacing-4); background: var(--marca); color: var(--marca-tinta); }
+.visita-cabecera h1 { flex: 1; margin: 0; color: inherit; font-size: 1.0625rem; font-weight: 600; overflow-wrap: anywhere; }
+.visita-cabecera button { display: grid; place-items: center; width: 2.75rem; height: 2.75rem; border: 0; border-radius: var(--radius-element); background: transparent; color: inherit; cursor: pointer; }
+.visita-cabecera button:hover { background: color-mix(in srgb, currentColor 14%, transparent); }
+.visita-cabecera button:focus-visible { outline: 2px solid currentColor; outline-offset: -4px; }
+
+/* Cómo se ve el botón en tu página, y el campo para elegir el color */
+.boton-web { display: inline-flex; align-items: center; gap: var(--spacing-2); min-height: 3.25rem; padding: 0 1.25rem 0 1rem; border-radius: 1.625rem; font-weight: 600; overflow-wrap: anywhere; }
+.color { width: 4rem; height: 2.5rem; padding: 2px; border: 1px solid var(--color-border); border-radius: var(--radius-element); background: var(--color-background-surface); cursor: pointer; }
+.color:focus-visible { outline: 2px solid var(--color-data-categorical-teal); outline-offset: 2px; }
+.mensaje-para-copiar { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
