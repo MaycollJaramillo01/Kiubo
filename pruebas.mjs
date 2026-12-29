@@ -27,7 +27,8 @@ const nvidia = createServer(async (req, res) => {
 await new Promise((ok) => nvidia.listen(0, '127.0.0.1', ok));
 
 Object.assign(process.env, {
-  BASE_DE_DATOS: ':memory:', TURSO_DATABASE_URL: process.env.PRUEBAS_TURSO ?? '', CLAVE_ACCESO: 'clave-de-prueba', NVIDIA_API_KEY: 'prueba', ZONA_HORARIA: 'America/Bogota',
+  BASE_DE_DATOS: ':memory:', TURSO_DATABASE_URL: process.env.PRUEBAS_TURSO ?? '', CLAVE_ACCESO: 'clave-de-prueba', NVIDIA_API_KEY: 'prueba',
+  ZONA_HORARIA: 'America/Lima', // la misma hora que Bogotá, sin sus festivos: así las pruebas no dependen del día
   NTFY_URL: `http://127.0.0.1:${nvidia.address().port}/ntfy`,
   NVIDIA_BASE_URL: `http://127.0.0.1:${nvidia.address().port}`, OPENAI_BASE_URL: `http://127.0.0.1:${nvidia.address().port}/openai`, ANTHROPIC_BASE_URL: `http://127.0.0.1:${nvidia.address().port}`,
 });
@@ -36,9 +37,9 @@ const { correr, todas } = await import('./src/lib/db.ts');
 const { deOtraCosa, malCopiado, repite, seDespide, sinInsistir, sinRespaldo, supone } = await import('./src/lib/hechos.ts');
 const { atender, historial, instrucciones, pideSilencio } = await import('./src/lib/agente.ts');
 const { borrarArticulo, buscarConocimiento, guardarArticulo, trocear } = await import('./src/lib/conocimiento.ts');
-const { ahora, fechaLarga, lunesDe, normalizar, sumarDias } = await import('./src/lib/fechas.ts');
+const { ahora, fechaLarga, festivos, lunesDe, normalizar, sumarDias } = await import('./src/lib/fechas.ts');
 const { activarSegundo, cambiarClave, cerrarAcceso, cerrarLosDemas, codigoDe, entrar, estrenar, hayClaveDeAcceso, listarAccesos, prepararSegundo, quitarSegundo, sesionValida, salir, turnoDe, vaMuyRapido } = await import('./src/lib/sesion.ts');
-const { abierto, buscarHoras, horarioEnTexto, horasLibres, partePedida, cambiaOAnade, proximoCambio, quiereCancelar, sinElegir } = await import('./src/lib/horario.ts');
+const { abierto, buscarHoras, horarioEnTexto, horasLibres, cambiaOAnade, proximoCambio, quiereCancelar, sinElegir } = await import('./src/lib/horario.ts');
 const { aCsv, copia, ultimaCopia } = await import('./src/lib/copia.ts');
 const { activarAvisos, listarFallas, olvidarFallas, probarAviso } = await import('./src/lib/avisos.ts');
 const { avisoDeDatos, faltaEnElAviso } = await import('./src/lib/permiso.ts');
@@ -220,6 +221,7 @@ const pruebas = {
       ['2026-12-25T19:00', '¿tienen hoy? 7pm'],
       ['2026-12-29T10:00', 'el lunes a las 10', '>El lunes 28 no atendemos. ¿Te sirve el martes 29 de diciembre a las 10:00 a. m.?', 'sí'],
       ['2026-12-26T09:00', 'mañana', '>Mañana sábado 26 hay 9:00 a. m., 11:00 a. m. y 12:00 p. m.', 'la primera', '>¿Me das tu nombre? ¿Te ayudo en algo más hoy?', 'Ana'],
+      ['2026-12-29T10:00', 'el martes a las 10', 'quiero el de 35 mil'],
       ['2026-12-29T10:00', 'Monday at 10', '>Does Tuesday, December 29 at 10:00 AM work for you?', 'yes'],
     ]) assert.equal(falta(inicio, ...textos), null, textos.join(' / '));
     for (const [que, inicio, ...textos] of [
@@ -234,18 +236,50 @@ const pruebas = {
       ['hora', '2026-12-26T08:00', 'mañana a las 8 de la noche'],
     ]) assert.equal(falta(inicio, ...textos), que, textos.join(' / '));
   },
-  async 'horario: si pide la tarde, solo se ofrecen horas de la tarde'() {
-    const dice = (...textos) => partePedida(textos.map((t) => ({ autor: t.startsWith('>') ? 'agente' : 'cliente', texto: t })))?.nombre;
-    for (const [parte, ...textos] of [
-      ['tarde', 'el martes en la tarde'], ['tarde', 'martes tarde'], ['mañana', 'por la mañana', '>¿A las 9?'], ['noche', 'esta noche'], ['tarde', 'Tuesday afternoon'], ['mañana', 'por la tarde', 'mejor temprano'],
-      [undefined, 'Buenas tardes, quiero una cita'], [undefined, 'mañana'], [undefined, 'más tarde te digo'], [undefined, 'en la mañana o en la tarde'], [undefined, 'Good evening!'],
-    ]) assert.equal(dice(...textos), parte, textos.join(' / '));
+  async 'horario: ofrece las de la parte del día que le sirve, pero ve todas las libres'() {
     const reglas = { horario: Array(7).fill({ desde: '09:00', hasta: '19:00' }), minutos: 60, anticipacion: 0 };
-    const tarde = await buscarHoras(reglas, '2031-02-03', partePedida([{ autor: 'cliente', texto: 'en la tarde' }]));
-    assert.deepEqual([tarde.libres[0], tarde.libres.at(-1), tarde.ofrece], ['12:00', '18:00', ['12:00 p. m.', '3:00 p. m.', '6:00 p. m.']]);
-    const noche = await buscarHoras({ ...reglas, horario: Array(7).fill({ desde: '09:00', hasta: '12:00' }) }, '2031-02-03', partePedida([{ autor: 'cliente', texto: 'en la noche' }]));
+    const tarde = await buscarHoras(reglas, '2031-02-03', 'tarde');
+    assert.deepEqual([tarde.libres[0], tarde.libres.at(-1), tarde.ofrece], ['09:00', '18:00', ['12:00 p. m.', '3:00 p. m.', '6:00 p. m.']]);
+    const noche = await buscarHoras({ ...reglas, horario: Array(7).fill({ desde: '09:00', hasta: '12:00' }) }, '2031-02-03', 'noche');
     assert.match(noche.aviso, /no queda nada por la noche/);
-    assert.equal(noche.libres.length, 3, 'ofrece las demás');
+    assert.equal(noche.ofrece.length, 3, 'ofrece las demás');
+    // Había dicho «de la noche». Al pedir después las 10 de otro día, el agente no la veía y contestaba que no había.
+    const id = await nueva();
+    const otro = sumarDias(manana, 9);
+    guion.push(dice('A esa hora ya cerramos.'), { usa: [['ver_horarios', { dia: otro, parte: 'cualquiera' }]] }, dice('Sí se puede.'));
+    await hablar(id, 'mañana a las 9 de la noche');
+    await hablar(id, `no puedo. ¿y el ${Number(otro.slice(8))} a las 10?`);
+    const visto = JSON.parse(recibido.at(-1).messages.findLast((m) => m.role === 'tool').content);
+    assert.ok(visto.libres.includes('10:00') && /las 10:00 a\. m\., y ese día está libre/.test(visto.consejo));
+  },
+  async 'festivos: son los de Colombia, y ese día no reserva'() {
+    assert.equal(festivos(2027).join(' '), '2027-01-01 2027-01-11 2027-03-22 2027-03-25 2027-03-26 2027-05-01 2027-05-10 2027-05-31 2027-06-07 2027-07-05 2027-07-12 2027-07-20 2027-08-07 2027-08-16 2027-10-18 2027-11-01 2027-11-15 2027-12-08 2027-12-25');
+    for (const [viernesSanto, año] of [['2024-03-29', 2024], ['2025-04-18', 2025], ['2026-04-03', 2026], ['2028-04-14', 2028], ['2049-04-16', 2049], ['2076-04-17', 2076]]) assert.ok(festivos(año).includes(viernesSanto), viernesSanto);
+    const zona = process.env.TZ;
+    process.env.TZ = 'America/Bogota';
+    try {
+      const h = await buscarHoras({ horario: SIEMPRE, minutos: 60, anticipacion: 0 }, '2031-01-01');
+      assert.equal(h.fecha, '2031-01-02');
+      assert.match(h.aviso, /miércoles 1 de enero es festivo/);
+      const id = await nueva();
+      const fiesta = [0, 1].flatMap((n) => festivos(Number(manana.slice(0, 4)) + n)).find((f) => f > manana);
+      guion.push({ usa: [['agendar_cita', { titulo: 'X', inicio: `${fiesta}T10:00`, nombre: 'Eva Paz', telefono: '300 555 0177' }]] }, dice('Ese día es festivo.'));
+      await hablar(id, `el ${Number(fiesta.slice(8))} a las 10, soy Eva Paz, 300 555 0177`);
+      assert.match(recibido.at(-1).messages.findLast((m) => m.role === 'tool').content, /es festivo: ese día no reservas tú/);
+      // Si se equivoca de fecha, primero se le dice eso: por el festivo le contestaba al cliente que su día no se podía.
+      const otra = await nueva();
+      const suyo = [1, 2, 3, 4].map((n) => sumarDias(fiesta, n)).find((f) => !festivos(Number(f.slice(0, 4))).includes(f));
+      const reserva = (f) => ({ usa: [['agendar_cita', { titulo: 'X', inicio: `${f}T15:00`, nombre: 'Eva Paz', telefono: '300 555 0177' }]] });
+      guion.push(reserva(fiesta), reserva(suyo), dice('Quedó a las 3:00 p. m.', { sigue: 'la persona' }));
+      await hablar(otra, `el ${Number(suyo.slice(8))} a las 3 de la tarde, soy Eva Paz, 300 555 0177`);
+      const [mal, bien] = recibido.at(-1).messages.filter((m) => m.role === 'tool').map((m) => m.content);
+      assert.match(mal, /pusiste el .*hablaron es el \d+\. Es un error de fecha/);
+      assert.match(bien, /"agendada":true/);
+      assert.match(await instrucciones(await datos.leerAgente(), 'hola', undefined, '2026-12-29T12:00:00'), /Son festivos: 1 de enero, 11 de enero\..*viernes 1 de enero, festivo = 2027-01-01/s);
+    } finally {
+      process.env.TZ = zona;
+    }
+    assert.doesNotMatch(await instrucciones(await datos.leerAgente(), 'hola', undefined, '2026-12-29T12:00:00'), /festivo/, 'en otro país no se sabe');
   },
   async 'agente: lo que se elige en pantalla llega a sus instrucciones'() {
     const a = {
@@ -745,8 +779,14 @@ const pruebas = {
     // Reserva y además la pasa: aunque el modelo se olvide de la cita, el cliente lee las dos cosas.
     const dos = await nueva();
     const dia = sumarDias(manana, 8);
-    guion.push({ usa: [['agendar_cita', { titulo: 'X', inicio: `${dia}T09:00`, nombre: 'Gael Ruiz', telefono: '300 555 0188' }]] }, dice('Con gusto.', { quiere: 'Quiere factura', sigue: 'el equipo' }));
+    guion.push({ usa: [['agendar_cita', { titulo: 'X', inicio: `${dia}T09:00`, nombre: 'Gael Ruiz', telefono: '300 555 0188' }]] }, ...Array(2).fill(dice('Con gusto.', { quiere: 'Quiere factura', sigue: 'el equipo' })));
     assert.match(leido(await hablar(dos, `el ${Number(dia.slice(8))} a las 9, soy Gael Ruiz, 300 555 0188, y necesito factura`)), /a las 9:00 a\. m\..*Te paso con alguien/);
+    // Si solo reservó, no hace falta pasarla: quedaba en pausa y nadie contestaba lo que el cliente escribía después. Se le avisa una vez, y decide él.
+    const tres = await nueva();
+    guion.push({ usa: [['agendar_cita', { titulo: 'X', inicio: `${dia}T11:00`, nombre: 'Gael Ruiz', telefono: '300 555 0188' }]] }, dice('Quedó a las 11:00 a. m. Le escriben por aquí.', { sigue: 'el equipo' }), dice('Quedó a las 11:00 a. m.', { sigue: 'la persona' }));
+    assert.equal((await hablar(tres, `el ${Number(dia.slice(8))} a las 11, soy Gael Ruiz, 300 555 0188`)).at(-1).tipo, 'fin');
+    guion.push(dice('Le paso con el equipo para confirmarla.', { sigue: 'el equipo' }), dice('Con gusto, le esperamos.', { sigue: 'la persona' }));
+    assert.equal(leido(await hablar(tres, 'sí, confirmo')), 'Con gusto, le esperamos.', 'tampoco después');
     const roles = historial(await datos.leerMensajes(id)).map((m) => m.role);
     assert.ok(roles.every((r, i) => r !== roles[i - 1]), 'los turnos deben alternarse');
   },

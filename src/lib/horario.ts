@@ -1,6 +1,6 @@
 // Cuándo atiende el equipo y qué horas quedan libres para citas.
 import { listarCitas } from './datos.ts';
-import { ahora, aTexto, dia, fechaLarga, hora, MESES, nombreDia, sumarDias } from './fechas.ts';
+import { ahora, aTexto, dia, esFestivo, fechaLarga, hora, MESES, nombreDia, sumarDias } from './fechas.ts';
 import type { Agente, Cita, Mensaje } from './tipos.ts';
 
 type Reglas = Pick<Agente, 'horario' | 'minutos' | 'anticipacion'>;
@@ -48,34 +48,28 @@ export function horasLibres(r: Reglas, fecha: string, citas: Pick<Cita, 'inicio'
     if (t >= primeraReserva(r) && !ocupada(t)) libres.push(t.slice(11, 16));
   return libres;
 }
-// ¿Pidió la mañana, la tarde o la noche? Vale el último mensaje que lo dice. «Mañana» sola es el día siguiente y «buenas tardes» es un saludo.
-const PARTES = [
-  { nombre: 'mañana', de: '00:00', a: '12:00', dice: /\b(la|esta) manana\b|\btemprano\b|(?<!good )\bmorning\b/ },
-  { nombre: 'tarde', de: '12:00', a: '19:00', dice: /\b(la|esta|manana|lunes|martes|miercoles|jueves|viernes|sabado|domingo) tarde\b|(?<!good )\bafternoon\b/ },
-  { nombre: 'noche', de: '18:00', a: '24:00', dice: /\b(la|esta) noche\b|(?<!good )\b(evening|night)\b/ },
+// Cuál le sirve a la persona lo dice el agente, que leyó toda la conversación.
+export const PARTES = [
+  { nombre: 'mañana', de: '00:00', a: '12:00' },
+  { nombre: 'tarde', de: '12:00', a: '19:00' },
+  { nombre: 'noche', de: '18:00', a: '24:00' },
 ];
-export type Parte = (typeof PARTES)[number];
-export function partePedida(mensajes: Pick<Mensaje, 'autor' | 'texto'>[]): Parte | undefined {
-  for (const m of mensajes.filter((m) => m.autor === 'cliente').reverse()) {
-    const dichas = PARTES.filter((p) => p.dice.test(sinTildes(m.texto)));
-    if (dichas.length) return dichas.length === 1 ? dichas[0] : undefined; // «en la mañana o en la tarde» es cualquiera
-  }
-}
-// Las horas de ese día y, si no queda ninguna, las del siguiente con espacio. Si pidió una parte del día, solo las de esa parte.
-export async function buscarHoras(r: Reglas, desde: string, parte?: Parte) {
+// Las horas de ese día y, si no queda ninguna, las del siguiente con espacio. En «libres» van siempre todas: si le faltara una, diría que está ocupada.
+export async function buscarHoras(r: Reglas, desde: string, cual?: unknown) {
+  const parte = PARTES.find((p) => p.nombre === cual);
   const citas = await listarCitas(sumarDias(desde, -1), sumarDias(desde, 30));
   for (let n = 0; n < 30; n++) {
     const fecha = sumarDias(desde, n);
-    const todas = horasLibres(r, fecha, citas);
-    if (!todas.length) continue;
-    const suyas = parte ? todas.filter((h) => h >= parte.de && h < parte.a) : todas;
+    const libres = horasLibres(r, fecha, citas);
+    if (!libres.length || esFestivo(fecha)) continue; // si un festivo se abre, lo arregla el equipo
+    const suyas = parte ? libres.filter((h) => h >= parte.de && h < parte.a) : libres;
     const aviso = [
-      n && `El ${fechaLarga(desde)} no hay horas libres. Este es el siguiente día con espacio.`,
-      parte && (suyas.length ? `Son solo las de la ${parte.nombre}, como pidió.` : `Ese día no queda nada por la ${parte.nombre}: díselo. Estas son las demás horas.`),
+      n && `El ${fechaLarga(desde)} ${esFestivo(desde) ? 'es festivo: ese día no reservas tú' : 'no hay horas libres'}. Este es el siguiente día con espacio.`,
+      parte && !suyas.length && `Ese día no queda nada por la ${parte.nombre}: díselo. Estas son las demás horas.`,
     ].filter(Boolean).join(' ');
-    const libres = suyas.length ? suyas : todas;
     // Tres repartidas y ya escritas: si solo ve la lista, el modelo la recita entera.
-    const ofrece = [...new Set([0, libres.length >> 1, libres.length - 1])].map((i) => hora(`${fecha}T${libres[i]}`));
+    const van = suyas.length ? suyas : libres;
+    const ofrece = [...new Set([0, van.length >> 1, van.length - 1])].map((i) => hora(`${fecha}T${van[i]}`));
     return { fecha, dia: fechaLarga(fecha), ofrece, libres, ...(aviso && { aviso }) };
   }
   return { libres: [], aviso: 'No hay horas libres en los próximos 30 días.' };
@@ -105,7 +99,7 @@ export function nombra(m: Pick<Mensaje, 'autor' | 'texto' | 'creado'>) {
       for (const x of !parte ? [h, h + 12] : [(h % 12) + (tarde ? 12 : 0)]) horas.push(`${String(x).padStart(2, '0')}:${minutos}`);
       return ' ';
     });
-  const dias = [...resto.matchAll(FECHAS)].map((f) => (f[1] ?? f[2] ?? f[3]).padStart(2, '0'));
+  const dias = [...resto.matchAll(FECHAS)].map((f) => (f[1] ?? f[2] ?? f[3]).padStart(2, '0')).filter((d) => d <= '31'); // «el de 35 mil» es un precio
   const sueltos = resto.replace(FECHAS, ' ');
   if (/\bpasado manana\b/.test(sueltos)) dias.push(sumarDias(m.creado, 2));
   if (/(?<!\b(?:la|esta|pasado) )\bmanana\b/.test(sueltos)) dias.push(sumarDias(m.creado, 1));
@@ -134,9 +128,11 @@ export function quiereCancelar(mensajes: Dicho[]) {
   return CANCELA.test(pregunta) && !CAMBIA.test(pregunta) && !CAMBIA.test(dice) && /^\W*(si|dale|claro|listo|ok|okay|vale|bueno|por favor|correcto|confirmo|hagale|yes|yeah|sim)\b/.test(dice);
 }
 
-export function sinElegir(mensajes: Pick<Mensaje, 'autor' | 'texto' | 'creado'>[], inicio: string): 'día' | 'hora' | null {
-  const dichos = mensajes.filter((m) => m.autor !== 'sistema').map(nombra).reverse();
-  const dias = dichos.find((d) => d.dias.length)?.dias ?? [];
+type Escrito = Pick<Mensaje, 'autor' | 'texto' | 'creado'>;
+const leidos = (mensajes: Escrito[]) => mensajes.filter((m) => m.autor !== 'sistema').map(nombra).reverse();
+export const ultimosDias = (mensajes: Escrito[]) => leidos(mensajes).find((d) => d.dias.length)?.dias ?? [];
+export function sinElegir(mensajes: Escrito[], inicio: string): 'día' | 'hora' | null {
+  const dias = ultimosDias(mensajes);
   if (!dias.includes(dia(inicio)) && !dias.includes(inicio.slice(8, 10))) return 'día';
-  return dichos.find((d) => d.horas.length)?.horas.includes(inicio.slice(11, 16)) ? null : 'hora';
+  return leidos(mensajes).find((d) => d.horas.length)?.horas.includes(inicio.slice(11, 16)) ? null : 'hora';
 }

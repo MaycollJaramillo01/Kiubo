@@ -49,7 +49,7 @@ La pantalla **Hoy** (`/`) junta lo pendiente: si el agente falló o llegó a su 
    Si pide que no le escriban más, el agente se calla en esa conversación y el contacto queda con la etiqueta «no escribir».
 2. Si la persona dice su nombre, el agente la guarda en **Contactos**. Las respuestas a tus preguntas quedan en las notas. Si cuenta qué busca, abre una oportunidad en **Embudo**, en «Nuevo».
    Solo guarda datos que el cliente haya escrito.
-3. Si pide una cita, la reserva en **Calendario**, solo en horas libres, dentro de tu horario y cuando ya tiene los datos necesarios. Queda «Por confirmar» hasta que la revises. Si el día o la hora no se puede, propone otro y espera el sí: no reserva nada que el cliente no haya elegido.
+3. Si pide una cita, la reserva en **Calendario**, solo en horas libres, dentro de tu horario y cuando ya tiene los datos necesarios. Queda «Por confirmar» hasta que la revises. Si el día o la hora no se puede, propone otro y espera el sí: no reserva nada que el cliente no haya elegido. En los festivos de Colombia no reserva. Después de reservar sigue contestando: solo te pasa la conversación si le piden algo más que él no pueda hacer.
    También puede cambiar o cancelar su cita, solo la que reservó en esa conversación.
    Si encendiste los **Recordatorios**, cada mañana sale un correo a quien tenga una cita confirmada y haya dejado su correo. Nunca sale dos veces, ni a quien pidió que no le escriban.
 4. Si no sabe responder o le piden una persona, te pasa la conversación y se pone en pausa. Te deja escrito qué busca el cliente, qué dijo ya y qué falta confirmar. La ves en **Hoy** y en **Conversaciones**, y te llega un aviso al celular. Vuelve cuando tú lo actives o después del tiempo que elijas.

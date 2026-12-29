@@ -5,8 +5,8 @@ import {
   leerAgente, leerContacto, leerConversacion, leerMensajes, listarCitas, listarOportunidades, siguio, vincularContacto,
 } from './datos.ts';
 import { buscarConocimiento, leerFotos, palabras } from './conocimiento.ts';
-import { ahora, dia, fechaLarga, hora, normalizar, sumarDias } from './fechas.ts';
-import { abierto, buscarHoras, cambiaOAnade, horarioEnTexto, nombra, partePedida, primeraReserva, proximoCambio, quiereCancelar, sinElegir } from './horario.ts';
+import { ahora, dia, esFestivo, fechaLarga, hora, normalizar, sumarDias } from './fechas.ts';
+import { abierto, buscarHoras, cambiaOAnade, horarioEnTexto, nombra, PARTES, primeraReserva, proximoCambio, quiereCancelar, sinElegir, ultimosDias } from './horario.ts';
 import { deOtraCosa, enEspanol, malCopiado, repite, seDespide, sinInsistir, sinRespaldo, soloLoCierto, supone } from './hechos.ts';
 import { anotarFalla, avisarAlCelular, avisarQueEspera } from './avisos.ts';
 import { contactoDeDatos } from './permiso.ts';
@@ -46,7 +46,10 @@ const herramientasDe = (a: Agente, citas: Cita[]) => [
     : []),
   ...(a.agenda_citas
     ? [
-        herramienta('ver_horarios', 'Consulta qué horas hay libres para una cita. Úsala antes de proponer una hora. Si la persona ya dijo el día y la hora, no hace falta: usa agendar_cita.', { dia: texto('Día con el formato AAAA-MM-DD') }, ['dia']),
+        herramienta('ver_horarios', 'Consulta qué horas hay libres para una cita. Úsala antes de proponer una hora. Si la persona ya dijo el día y la hora, no hace falta: usa agendar_cita.', {
+          dia: texto('Día con el formato AAAA-MM-DD'),
+          parte: { ...texto('Qué parte del día le sirve ahora, según toda la conversación. Si nombró una hora, cambió de idea o le da igual: «cualquiera»'), enum: [...PARTES.map((p) => p.nombre), 'cualquiera'] },
+        }, ['dia', 'parte']),
         herramienta('agendar_cita', 'Reserva una cita cuando la persona ya eligió día y hora. Comprueba sola si esa hora está libre y guarda los datos que dio.', {
           titulo: texto('Motivo de la cita, en pocas palabras'),
           inicio: texto('Fecha y hora con el formato AAAA-MM-DDTHH:MM, en 24 horas'),
@@ -85,7 +88,7 @@ const responder = (a: Agente, fotos: string[]) => herramienta('responder', 'Le e
   avanza: texto('Con qué terminas este mensaje para avanzar: una propuesta concreta o una pregunta. Si no hace falta nada, «nada».'),
   escribes_en: texto('En qué idioma le vas a escribir: el suyo, con dos letras.'),
   chat: texto('Lo que va a leer la persona, escrito en ese idioma. Contesta a lo que quiere y cuenta con todo lo que ya dijo: no se lo preguntes otra vez, ni le repitas lo que ya le contaste.'),
-  ...(a.pasa_a_persona && { sigue: { ...texto('Quién escribe ahora, según lo que acabas de poner en «chat». «la persona»: le preguntaste algo o puede seguir hablando contigo. «el equipo»: te despediste o quedaste en que el equipo le escribe; se la pasas y tú ya no contestas más aquí.'), enum: ['la persona', EQUIPO] } }),
+  ...(a.pasa_a_persona && { sigue: { ...texto('Quién escribe ahora, según lo que acabas de poner en «chat». «el equipo»: se cumple uno de los casos para pasar la conversación, o quedaste en que el equipo le escribe; se la pasas y tú ya no contestas más aquí. «la persona»: en lo demás, también si se despide.'), enum: ['la persona', EQUIPO] } }),
 }, ['dice', 'idioma', 'ya_dijo', 'quiere', 'dato', 'no_esta', ...(fotos.length ? ['foto'] : []), 'sin_contestar', 'avanza', 'escribes_en', 'chat', ...(a.pasa_a_persona ? ['sigue'] : [])]);
 
 // ¿El cliente escribió algo de esto? Se fija en las palabras que dicen algo, no en «de» o «no». Un número siempre dice algo: «10» es una talla.
@@ -148,12 +151,13 @@ export async function instrucciones(a: Agente, consulta: string, contacto?: Cont
   const recuerda = !a.rec_activo || a.pide_correo === 'no' ? ''
     : `Si pregunta si le van a recordar la cita, contesta: «${citas.length && !citas.some(alcanza) ? `${tu === 'su' ? 'Su' : 'Tu'} cita es muy pronto y el recordatorio ya no alcanza a salir.` : `${contacto?.correo ? 'Sí. ' : `Sí, si me ${deja} ${tu} correo. `}Cuando el equipo confirme la cita, ${sale}.`}» No digas que ya lo enviaste.\n`;
   const pasos = a.pasos.map((p) => p.replace(a.saludo, '').trim()).filter((p) => /\p{L}/u.test(p)); // el saludo ya salió al abrir el chat: si un paso lo trae escrito, lo manda otra vez
-  const proximos = Array.from({ length: 8 }, (_, n) => sumarDias(fecha, n)).map((d, n) => `${['hoy, ', 'mañana, '][n] ?? ''}${fechaLarga(d)} = ${d}`);
+  const festivos = Array.from({ length: 60 }, (_, n) => sumarDias(fecha, n)).filter((d) => esFestivo(d)).map((d) => fechaLarga(d).replace(/^\S+ /, '')); // sin el día de la semana: con «lunes 11» a la vista, creía que «el lunes» era ese
+  const proximos = Array.from({ length: 8 }, (_, n) => sumarDias(fecha, n)).map((d, n) => `${['hoy, ', 'mañana, '][n] ?? ''}${fechaLarga(d)}${esFestivo(d) ? ', festivo' : ''} = ${d}`);
 
   return (
     seccion('IDENTIDAD', `Eres ${a.nombre}, el asistente virtual ${a.negocio ? `de este negocio: ${a.negocio}` : 'de un negocio'}.
 Nunca digas que eres una persona.
-Ahora es ${fechaLarga(fecha)} de ${fecha.slice(0, 4)}, ${hora(fecha)}. Mañana es ${fechaLarga(sumarDias(fecha, 1))}.`) +
+Ahora es ${fechaLarga(fecha)} de ${fecha.slice(0, 4)}, ${hora(fecha)}. Mañana es ${fechaLarga(sumarDias(fecha, 1))}.${festivos.length ? ` Son festivos: ${festivos.join(', ')}.` : ''}`) +
     seccion('TU OBJETIVO', de(OBJETIVOS, a.objetivo).orden) +
     seccion('CÓMO LLEVAS LA CONVERSACIÓN', `${a.saludo ? `Al abrir el chat ya le escribiste: «${a.saludo}». No vuelvas a saludar ni a presentarte, aunque un paso lo diga.\n` : ''}Lee la conversación entera y decide tú qué viene ahora. No hay un orden fijo.
 - Lo que la persona ya dijo, dicho está, aunque usara otras palabras. No se lo preguntes otra vez.
@@ -189,13 +193,13 @@ ${recuerda}${!a.cambia_citas ? `Tú no puedes cambiar ni cancelar una cita. Si l
   : citas.length ? 'Si quiere cambiar una cita suya, usa cambiar_cita cuando haya elegido el día y la hora nuevos. Si pide cancelarla, usa cancelar_cita.'
   : `Si quiere cambiar o cancelar una cita que ya tenía, dile que desde esta conversación no la puedes ver${a.pasa_a_persona ? ' y pasa la conversación' : ''}.`}`
       : 'No puedes reservar citas.') +
-    seccion('CUÁNDO PASAS LA CONVERSACIÓN A UNA PERSONA', a.pasa_a_persona ? `Cuando el cliente:\n${vinetas(a.cuando_pasa)}\n- Acepta algo que tú no puedes hacer desde este chat, como apartar, enviar o confirmar algo: lo hace el equipo.${a.objetivo === 'ventas' ? '\n- Ya eligió y te dio los datos necesarios: el equipo termina el pedido.' : ''}${a.guarda_contactos ? '\nSi es para dejar un pedido, antes pide, de a uno, los datos necesarios que falten.' : ''}\nPara pasarla, despídete solo con esto, en tus palabras, y pon «${EQUIPO}» en «sigue»: ${despedida(a, fecha)}\nSolo así se entera el equipo. Si no la pasas, no digas que les vas a preguntar ni que le van a escribir: ofrécelo y espera a que diga que sí.` : 'No puedes pasar la conversación. Si no puedes ayudar, dilo.') +
+    seccion('CUÁNDO PASAS LA CONVERSACIÓN A UNA PERSONA', a.pasa_a_persona ? `Cuando el cliente:\n${vinetas(a.cuando_pasa)}\n- Acepta algo que tú no puedes hacer desde este chat, como apartar o enviar algo, o confirmarle un dato: lo hace el equipo.${a.objetivo === 'ventas' ? '\n- Ya eligió y te dio los datos necesarios: el equipo termina el pedido.' : ''}${citas.length ? '\nLa cita que ya reservó no es motivo: el equipo la confirma desde su calendario y tú sigues atendiendo.' : ''}${a.guarda_contactos ? '\nSi es para dejar un pedido, antes pide, de a uno, los datos necesarios que falten.' : ''}\nPara pasarla, despídete solo con esto, en tus palabras, y pon «${EQUIPO}» en «sigue»: ${despedida(a, fecha)}\nSolo así se entera el equipo. Si no la pasas, no digas que les vas a preguntar ni que le van a escribir: ofrécelo y espera a que diga que sí.` : 'No puedes pasar la conversación. Si no puedes ayudar, dilo.') +
     seccion('FOTOS', !fotos.length ? 'No tienes fotos ni catálogo: no ofrezcas mostrar nada. Cuenta las opciones.' : `Puedes mandar la foto de: ${fotos.map((f) => `${f.nombre}${f.enviada ? ' (ya se la enviaste)' : ''}`).join('; ')}. Si quiere ver uno de esos, mándala tú con «foto»: va antes que pasar la conversación. De lo demás no tienes foto.`) +
     seccion('SUS DATOS PERSONALES', a.pide_permiso && !!contactoDeDatos(a) && `Si la persona pide ver, corregir o borrar sus datos, dile que escriba ${contactoDeDatos(a)}${a.pasa_a_persona ? ' y pasa la conversación' : ''}. Tú no puedes borrarlos.`) +
     seccion('EJEMPLOS DE CÓMO RESPONDES', !!a.ejemplos.length && `${a.ejemplos.map((e) => `Cliente: ${e.cliente}\nTú: ${e.agente}`).join('\n\n')}
 Imita el estilo de estos ejemplos.`) +
     `CONOCIMIENTO
-${articulos.length ? articulos.map((t) => `## ${t.titulo}\n${t.texto}`).join('\n\n') : '(Todavía no hay nada escrito. No describas lo que vende el negocio ni cómo es: pregunta qué busca la persona.)'}
+${articulos.length ? articulos.map((t) => `## ${t.titulo}\n${t.texto}`).join('\n\n') : '(Nada escrito. Lo que IDENTIDAD no cuente del negocio, no lo describas: pregunta qué busca la persona.)'}
 
 REGLA PRINCIPAL
 Del negocio solo sabes lo que dicen IDENTIDAD, CITAS y CONOCIMIENTO. Lo demás no lo sabes: ni que sí, ni que no.
@@ -239,16 +243,24 @@ export async function ejecutar(a: Agente, conversacion: number, { function: f }:
   const d: Record<string, unknown> = JSON.parse(f.arguments) ?? {};
   const v = await leerConversacion(conversacion);
   if (!v) return { resultado: { error: 'La conversación ya no existe' } };
-  const horas = async (desde: string) => buscarHoras(a, desde, partePedida(await leerMensajes(conversacion)));
+  const horas = (inicio: string) => buscarHoras(a, inicio, PARTES.find((p) => inicio.slice(11, 16) < p.a)?.nombre); // cerca de la hora que pidió
+  // Al reservar se despedía y se la pasaba al equipo: si después el cliente preguntaba algo, nadie le contestaba.
+  const sigues = a.pasa_a_persona ? ' El equipo la confirma desde su calendario. Si no pidió nada más que tú no puedas hacer, en «sigue» pon «la persona»: lo que escriba después se lo contestas tú.' : '';
   // Por qué no se puede a esa hora. «salvo»: la cita que se está moviendo, que no choca consigo misma.
   const problema = async (inicio: string, minutos: number, salvo = 0) => {
     if (inicio <= ahora()) return { error: 'Esa hora ya pasó. Pide otra.' };
+    const charla = await leerMensajes(conversacion);
+    const falta = sinElegir(charla, inicio);
+    const hablaron = [...new Set(ultimosDias(charla).map((d) => `el ${Number(d.slice(-2))}`))].join(' o ');
+    const pregunta = `usa responder para preguntarle si le sirve el ${cuandoEs({ inicio })} y espera su respuesta.`;
+    // A veces se equivoca de fecha. Va primero: con el motivo de ese otro día («es festivo»), le decía al cliente que el suyo no se podía.
+    if (falta === 'día' && hablaron) return { error: `No se reservó: pusiste el ${fechaLarga(inicio)}, y el último día del que hablaron es ${hablaron}. Es un error de fecha: repite ahora con la correcta. Solo si pidió otro día con otras palabras, ${pregunta}` };
     if (await citaQueChoca(inicio, minutos, salvo)) return { error: 'Ese horario está ocupado. Ofrece otro sin dar detalles de la otra cita.', ...(await horas(inicio)) };
+    if (esFestivo(inicio)) return { error: `El ${fechaLarga(inicio)} es festivo: ese día no reservas tú. Si tus instrucciones dicen que se cierra, díselo. Propón otro día.`, ...(await horas(inicio)) };
     if (!abierto(a, inicio, minutos)) return { error: `A esa hora no se atiende. Horario: ${horarioEnTexto(a)}.`, ...(await horas(inicio)) };
     if (inicio < primeraReserva(a)) return { error: `Hay que reservar con ${a.anticipacion} horas de anticipación.`, ...(await horas(inicio)) };
     // El modelo a veces reserva la siguiente hora libre sin preguntar: solo vale el día y la hora que el cliente dijo o aceptó.
-    const falta = sinElegir(await leerMensajes(conversacion), inicio);
-    if (falta === 'día') return { error: `No se reservó: el cliente no ha elegido ese día. Usa responder para preguntarle si le sirve el ${cuandoEs({ inicio })} y espera su respuesta.` };
+    if (falta === 'día') return { error: `No se reservó: el cliente no ha elegido ese día. Para eso, ${pregunta}` };
     if (falta) return { error: 'No se reservó: el cliente no ha elegido esa hora. Usa responder para decirle la fecha y dos o tres horas libres, y pregúntale cuál quiere.', ...(await horas(inicio)) };
   };
   const mover = async (cita: Cita, inicio: string): Promise<Hecho> => {
@@ -257,7 +269,7 @@ export async function ejecutar(a: Agente, conversacion: number, { function: f }:
     if (no) return { resultado: no };
     await guardarCita({ ...cita, inicio, estado: 'pendiente' });
     return {
-      resultado: { cambiada: true, siguiente: `Usa responder para decirle que su cita del ${cuandoEs(cita)} pasó al ${cuandoEs({ inicio })} y que falta que el equipo la confirme.` },
+      resultado: { cambiada: true, siguiente: `Usa responder para decirle que su cita del ${cuandoEs(cita)} pasó al ${cuandoEs({ inicio })} y que falta que el equipo la confirme.${sigues}` },
       nota: `El agente movió la cita del ${cuandoEs(cita)} al ${cuandoEs({ inicio })} Falta confirmarla.`,
       asegura: diceLaHora(inicio, `Listo, la cita pasó al ${cuandoEs({ inicio })} Falta que el equipo la confirme.`),
       avisar: avisarCita('Un cliente cambió su cita. Falta confirmarla.', inicio),
@@ -299,11 +311,11 @@ export async function ejecutar(a: Agente, conversacion: number, { function: f }:
   if (f.name === 'ver_horarios' && a.agenda_citas) {
     const pedido = normalizar(`${limpio(d.dia, 10)}T12:00`);
     if (!pedido) return { resultado: { error: 'Día no válido. Usa el formato AAAA-MM-DD.' } };
-    const hay = await horas(dia(pedido) < dia(ahora()) ? ahora() : pedido);
+    const hay = await buscarHoras(a, dia(pedido) < dia(ahora()) ? ahora() : pedido, d.parte);
     // Si la hora que dijo está libre, sobra ofrecerle otras.
     const dichas = (await leerMensajes(conversacion)).filter((m) => m.autor === 'cliente').map((m) => nombra(m).horas).findLast((h) => h.length);
     const suya = 'fecha' in hay && hay.fecha === dia(pedido) ? dichas?.find((h) => hay.libres.includes(h)) : undefined;
-    return { resultado: { ...hay, consejo: suya ? `El cliente ya dijo una hora, las ${hora(`${dia(pedido)}T${suya}`)}, y ese día está libre: no le ofrezcas otras. Si ya eligió el día, haz la reserva o el cambio.` : 'Dile el día y solo las horas de «ofrece», no la lista entera.' } };
+    return { resultado: { ...hay, consejo: suya ? `El cliente ya dijo una hora, las ${hora(`${dia(pedido)}T${suya}`)}, y ese día está libre: no le ofrezcas otras. Si ya eligió el día, haz la reserva o el cambio.` : 'Si nombró una hora, mira en «libres» si la hay. Al proponer, di el día y solo las horas de «ofrece», no la lista entera.' } };
   }
 
   if (f.name === 'agendar_cita' && a.agenda_citas) {
@@ -326,7 +338,7 @@ export async function ejecutar(a: Agente, conversacion: number, { function: f }:
       notas: `Reservada por el agente en la conversación ${conversacion}.`, estado: 'pendiente',
     });
     return {
-      resultado: { agendada: true, siguiente: `Usa responder para decirle que su cita quedó para el ${cuandoEs({ inicio })} y que falta que el equipo la confirme.` },
+      resultado: { agendada: true, siguiente: `Usa responder para decirle que su cita quedó para el ${cuandoEs({ inicio })} y que falta que el equipo la confirme.${sigues}` },
       nota: `El agente reservó una cita para el ${cuandoEs({ inicio })} Falta confirmarla.`,
       asegura: diceLaHora(inicio, `Listo, la cita quedó para el ${cuandoEs({ inicio })} Falta que el equipo la confirme.`),
       avisar: avisarCita('Hay una cita nueva. Falta confirmarla.', inicio),
@@ -432,9 +444,12 @@ export async function* atender(conversacion: number, corte: AbortSignal, mensaje
   const fotos = await leerFotos();
   const contestar = responder(a, fotos.map((f) => f.nombre));
   let herramientas: object[] = [];
+  let conCita = false;
   const sistema = async (): Promise<MensajeModelo> => {
     const contacto = (await leerConversacion(conversacion))?.contacto_id;
-    herramientas = herramientasDe(a, await citasDe(contacto));
+    const suyas = await citasDe(contacto);
+    conCita = !!suyas.length;
+    herramientas = herramientasDe(a, suyas);
     return { role: 'system', content: await instrucciones({ ...a, saludo: abre?.autor === 'agente' ? abre.texto : '' }, consulta, contacto ? await leerContacto(contacto) : undefined, ahora(), fotos.map((f) => ({ ...f, enviada: charla.some((m) => m.foto === f.url) }))) };
   };
   const mensajes: MensajeModelo[] = [await sistema(), ...previos];
@@ -505,6 +520,7 @@ export async function* atender(conversacion: number, corte: AbortSignal, mensaje
           ...(inventa.length ? [] : deOtraCosa(dice, [limpio(r.dato, 2000), ...resultados, ...de('persona')].join('\n'), escrito, dicho, de('agente').join('\n'))),
           ...malCopiado(limpio(r.dato, 2000), `${escrito}\n${dicho}`),
           ...(citas ? [] : repite(dice, de('agente'), de('cliente').at(-1) ?? '')),
+          ...(pasa && (asegura || conCita) ? ['¿La pasas solo para que confirmen la cita? No hace falta: el equipo ya la ve en su calendario, y si la pasas tú ya no le contestas más aquí. En «sigue» pon «la persona» y no digas que se la pasas. ¿Pidió hablar con alguien, se quejó o quiere otra cosa que tú no puedes hacer? Entonces está bien: envía el mismo mensaje otra vez.'] : []),
           ...(foto && charla.some((m) => m.foto === foto) ? [`La foto de «${r.foto}» ya se la enviaste. Si no la acaba de pedir otra vez, pon «ninguna».`] : []),
         ]),
         ...(dice ? [] : ['El mensaje llegó vacío. Escríbelo.']),
