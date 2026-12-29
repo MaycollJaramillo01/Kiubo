@@ -1,11 +1,13 @@
+import { Icono } from './Icono.tsx';
+import x from '@iconify-icons/ph/x';
+import arrowDown from '@iconify-icons/ph/arrow-down';
+import arrowUp from '@iconify-icons/ph/arrow-up';
 import { useEffect, useRef, type ReactNode } from 'react';
 import { Button } from '@astryxdesign/core/Button';
 import { Heading } from '@astryxdesign/core/Heading';
-import { Icon } from '@astryxdesign/core/Icon';
 import { IconButton } from '@astryxdesign/core/IconButton';
 import { HStack, VStack } from '@astryxdesign/core/Layout';
 import { Text } from '@astryxdesign/core/Text';
-import { ArrowDownIcon, ArrowUpIcon, XMarkIcon } from '@heroicons/react/24/outline';
 
 // Una lista que se escribe en pantalla: añadir, quitar y, si importa el orden, mover.
 export function Filas<T>({ titulo, detalle, nombre, anadir, vacia, tope, ordenable, filas, onChange, children }: {
@@ -46,11 +48,11 @@ export function Filas<T>({ titulo, detalle, nombre, anadir, vacia, tope, ordenab
           <HStack gap={0}>
             {ordenable ? (
               <>
-                <IconButton size="sm" variant="ghost" label={`Subir ${nombre.toLowerCase()} ${n + 1}`} icon={<Icon icon={ArrowUpIcon} />} isDisabled={n === 0} onClick={() => mover(n, n - 1)} />
-                <IconButton size="sm" variant="ghost" label={`Bajar ${nombre.toLowerCase()} ${n + 1}`} icon={<Icon icon={ArrowDownIcon} />} isDisabled={n === filas.length - 1} onClick={() => mover(n, n + 1)} />
+                <IconButton size="sm" variant="ghost" label={`Subir ${nombre.toLowerCase()} ${n + 1}`} icon={<Icono icon={arrowUp} />} isDisabled={n === 0} onClick={() => mover(n, n - 1)} />
+                <IconButton size="sm" variant="ghost" label={`Bajar ${nombre.toLowerCase()} ${n + 1}`} icon={<Icono icon={arrowDown} />} isDisabled={n === filas.length - 1} onClick={() => mover(n, n + 1)} />
               </>
             ) : null}
-            <IconButton size="sm" variant="ghost" label={`Quitar ${nombre.toLowerCase()} ${n + 1}`} icon={<Icon icon={XMarkIcon} />} onClick={() => onChange(filas.filter((_, i) => i !== n))} />
+            <IconButton size="sm" variant="ghost" label={`Quitar ${nombre.toLowerCase()} ${n + 1}`} icon={<Icono icon={x} />} onClick={() => onChange(filas.filter((_, i) => i !== n))} />
           </HStack>
         </div>
       ))}

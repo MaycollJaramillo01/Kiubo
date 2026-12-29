@@ -16,10 +16,11 @@ import { useAvisoAlSalir, useEnvio } from '../componentes/Ficha.tsx';
 import { Marco, Pantalla } from '../componentes/Marco.tsx';
 import { TraerPagina, type Traido } from '../componentes/TraerPagina.tsx';
 import { clave as sinHttp, textoDePdf, textoDeWord, textoSimple } from '../lib/leer.ts';
-import type { Articulo, Marco as DatosMarco } from '../lib/tipos.ts';
+import { FOTOS, leerFoto, type Articulo, type Marco as DatosMarco } from '../lib/tipos.ts';
 
 // Cada respuesta se guarda como un artículo con este título. Si cambias un título, lo ya escrito pasa a «Otros temas».
 const PREGUNTAS = [
+  { titulo: FOTOS, pregunta: '¿Qué fotos puede enviar el agente? Una por línea: nombre del producto | enlace HTTPS público de la imagen.', ejemplo: 'Blusa de algodón | https://su-tienda.com/fotos/blusa.jpg' },
   { titulo: 'Productos, servicios y precios', pregunta: '¿Qué vendes y cuánto cuesta?', ejemplo: 'Ej.: Limpieza dental, $90.000. Blanqueamiento, $450.000. La primera consulta es gratis.' },
   { titulo: 'Horario', pregunta: '¿Qué días y a qué hora atiendes?', ejemplo: 'Ej.: De lunes a viernes, de 8 de la mañana a 5 de la tarde. Los sábados, hasta el mediodía.' },
   { titulo: 'Ubicación y envíos', pregunta: '¿Dónde estás? ¿Haces envíos?', ejemplo: 'Ej.: Barrio Miraflores, frente al parque. Hay parqueadero. No hacemos envíos.' },
@@ -99,6 +100,12 @@ function Contenido({ inicial }: { inicial: Articulo[] }) {
     if (cambios.some((t) => !t.pregunta && (!t.titulo.trim() || !t.contenido.trim()))) {
       setRevisar(true);
       requestAnimationFrame(() => document.querySelector<HTMLElement>('[aria-invalid="true"]')?.focus());
+      return;
+    }
+    const fotos = cambios.find((t) => t.titulo === FOTOS);
+    const linea = fotos?.contenido.split('\n').findIndex((f) => f.trim() && !leerFoto(f));
+    if (linea !== undefined && linea >= 0) {
+      avisar({ type: 'error', body: `Revisa la línea ${linea + 1} de las fotos. Escribe el nombre, una barra | y el enlace HTTPS de la imagen.` });
       return;
     }
     for (const t of cambios) {

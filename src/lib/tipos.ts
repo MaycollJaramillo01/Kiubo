@@ -70,6 +70,7 @@ export interface Contacto {
   creado: string;
 }
 export interface Mensaje {
+  foto?: string | null;
   id: number;
   autor: Autor;
   texto: string;
@@ -124,6 +125,14 @@ export interface Articulo {
   activo: boolean;
   origen: string; // el archivo o la página de donde vino; vacío si se escribió a mano
   actualizado: string;
+}
+// Las fotos que puede mandar el agente: una por línea, «nombre | enlace». La pantalla y el servidor las leen igual.
+export const FOTOS = 'Fotos de productos';
+export function leerFoto(fila: string) {
+  const [nombre, enlace, ...resto] = fila.split('|').map((s) => s.trim());
+  if (!nombre || resto.length || !URL.canParse(enlace)) return;
+  const url = new URL(enlace);
+  if (url.protocol === 'https:' && !url.username && !url.password) return { nombre, url: url.href };
 }
 export interface Agente {
   nombre: string;
@@ -209,7 +218,7 @@ export const AJUSTES = {
 } satisfies Partial<Agente>;
 // Lo que redacta las respuestas. Para añadir otro: una línea aquí y su forma de pedir en modelo.ts.
 export const MODELOS = [
-  { value: 'claude', label: 'Claude Haiku 5.5', de: 'Claude', detalle: 'Para clientes reales. Cuesta cerca de 1 dólar por cada mil respuestas.', web: 'https://platform.claude.com', sitio: 'platform.claude.com', pista: 'sk-ant-…', pago: true },
+  { value: 'claude', label: 'Claude Haiku 5.5', de: 'Claude', detalle: 'Para clientes reales. Cuesta cerca de 2 dólares por cada mil respuestas.', web: 'https://platform.claude.com', sitio: 'platform.claude.com', pista: 'sk-ant-…', pago: true },
   { value: 'openai', label: 'GPT-6 Luna', de: 'OpenAI', detalle: 'Para clientes reales. Cuesta cerca de 1 dólar por cada mil respuestas.', web: 'https://platform.openai.com/api-keys', sitio: 'platform.openai.com', pista: 'sk-…', pago: true },
   { value: 'nvidia', label: 'Nemotron, de NVIDIA', de: 'NVIDIA', detalle: 'Gratis y solo para probar: sus condiciones no permiten atender clientes.', web: 'https://build.nvidia.com', sitio: 'build.nvidia.com', pista: 'nvapi-…', pago: false },
 ] as const;
@@ -222,7 +231,7 @@ export interface Conexion {
 export type Evento =
   | { tipo: 'conversacion'; ficha: string } // la llave de esta conversación: quien la tiene puede seguirla
   | { tipo: 'sigue' } // escribió algo más: contesta la solicitud de ese otro mensaje
-  | { tipo: 'texto'; texto: string }
+  | { tipo: 'texto'; texto: string; foto?: string }
   | { tipo: 'accion'; texto: string }
   | { tipo: 'espera' }
   | { tipo: 'fin' }

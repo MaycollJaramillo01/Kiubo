@@ -294,7 +294,7 @@ function Contenido({ marco, inicial, conexion, parte: pedida, sabe }: Props) {
             <NumberInput label="Respuestas por persona al día" isIntegerOnly min={1} max={1000} width="100%" value={a.tope_persona} onChange={poner('tope_persona')} status={estado('tope_persona', a.tope_persona)} />
             <NumberInput label="Respuestas en total al día" isIntegerOnly min={1} max={100000} width="100%" value={a.tope_dia} onChange={poner('tope_dia')} status={estado('tope_dia', a.tope_dia)} />
           </Grid>
-          <Text type="supporting" color="secondary">Con un modelo de pago, {a.tope_dia.toLocaleString('es-CO')} respuestas cuestan cerca de {(a.tope_dia / 1000).toLocaleString('es-CO', { maximumFractionDigits: 1, minimumFractionDigits: a.tope_dia % 1000 ? 1 : 0 })} dólares. Pon también un tope de gasto en la página del proveedor.</Text>
+          <Text type="supporting" color="secondary">Con un modelo de pago, {a.tope_dia.toLocaleString('es-CO')} respuestas cuestan cerca de {(a.tope_dia / 500).toLocaleString('es-CO', { maximumFractionDigits: 1, minimumFractionDigits: a.tope_dia % 500 ? 1 : 0 })} dólares. Pon también un tope de gasto en la página del proveedor.</Text>
         </VStack>
       </VStack>
     ),
@@ -367,7 +367,7 @@ function ConexionModelo({ inicial }: { inicial: Conexion }) {
       </RadioList>
       <HStack gap={2} vAlign="center">
         <StatusDot variant={suya.origen ? 'success' : 'warning'} label={suya.origen ? 'Con clave' : 'Falta la clave'} />
-        <Text>{!suya.origen ? 'Falta la clave.' : `${usado ? 'Es el que contesta ahora.' : 'No está en uso.'} Tu clave termina en ${suya.fin}.`}{suya.origen === 'archivo' ? ' Está guardada en el servidor; si pegas otra aquí, se usa la nueva.' : ''}</Text>
+        <Text>{!suya.origen ? 'Falta la clave.' : `${usado ? 'Es el que contesta ahora.' : 'No está en uso.'} Tu clave termina en ${suya.fin}.`}{suya.origen === 'archivo' ? ' Está en la configuración privada del servidor, no en la base de datos. Para cambiarla, hazlo ahí.' : ''}</Text>
       </HStack>
       {editar || !suya.origen ? (
         <form noValidate onSubmit={async (e) => {
@@ -393,7 +393,7 @@ function ConexionModelo({ inicial }: { inicial: Conexion }) {
       ) : (
         <HStack gap={2}>
           {usado ? null : <Button label="Usar este modelo" variant="primary" isLoading={enviando} onClick={async () => { const r = await enviar(actions.conexion.elegir, { proveedor: visto }, `Ahora contesta ${m.label}.`); if (r.bien) setC(r.dato); }} />}
-          <Button label="Cambiar la clave" onClick={() => setEditar(true)} />
+          {suya.origen === 'archivo' ? null : <Button label="Cambiar la clave" onClick={() => setEditar(true)} />}
         </HStack>
       )}
     </VStack>

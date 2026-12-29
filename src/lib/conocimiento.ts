@@ -1,7 +1,7 @@
 // Base de conocimiento: guardar artículos y elegir cuáles lee el agente.
 import { juntos, todas, una } from './db.ts';
 import { ahora } from './fechas.ts';
-import { LIMITE_CONOCIMIENTO, type Articulo } from './tipos.ts';
+import { FOTOS, leerFoto, LIMITE_CONOCIMIENTO, type Articulo } from './tipos.ts';
 
 type Fila = Omit<Articulo, 'activo'> & { activo: number };
 const aArticulo = (f: Fila): Articulo => ({ ...f, activo: !!f.activo });
@@ -47,14 +47,19 @@ export async function guardarArticulo({ id = null, origen = '', ...a }: { id?: n
 }
 export const borrarArticulo = (id: number) => juntos(['DELETE FROM trozos WHERE articulo_id = ?', id], ['DELETE FROM articulos WHERE id = ?', id]);
 
+// El agente elige la foto por su nombre. El enlace no lo lee: así no puede inventarse uno.
+export const leerFotos = async () =>
+  (await todas<{ contenido: string }>('SELECT contenido FROM articulos WHERE activo = 1 AND titulo = ?', FOTOS)).flatMap((a) => a.contenido.split('\n')).map(leerFoto).filter((f) => f !== undefined);
+
 const CORTO = 8_000;
+const SIRVE = `activo = 1 AND titulo <> '${FOTOS}'`;
 // ponytail: búsqueda por palabras. Si falla con sinónimos, añadir embeddings (NVIDIA tiene nemotron-3.5-embed-1b).
 export async function buscarConocimiento(consulta: string): Promise<{ titulo: string; texto: string }[]> {
-  const { total, propio } = (await una<{ total: number; propio: number }>("SELECT COALESCE(SUM(LENGTH(contenido)), 0) AS total, COALESCE(SUM(LENGTH(contenido) * (origen = '')), 0) AS propio FROM articulos WHERE activo = 1"))!;
+  const { total, propio } = (await una<{ total: number; propio: number }>("SELECT COALESCE(SUM(LENGTH(contenido)), 0) AS total, COALESCE(SUM(LENGTH(contenido) * (origen = '')), 0) AS propio FROM articulos WHERE " + SIRVE))!;
   // Si no cabe todo, al menos lo escrito a mano va siempre, y se busca solo en lo que se trajo de archivos y páginas.
   const todo = total <= LIMITE_CONOCIMIENTO;
   const solo = !todo && propio <= LIMITE_CONOCIMIENTO;
-  const fijos = todo || solo ? await todas<{ titulo: string; texto: string }>(`SELECT titulo, contenido AS texto FROM articulos WHERE activo = 1 ${solo ? "AND origen = ''" : ''} ORDER BY id`) : [];
+  const fijos = todo || solo ? await todas<{ titulo: string; texto: string }>(`SELECT titulo, contenido AS texto FROM articulos WHERE ${SIRVE} ${solo ? "AND origen = ''" : ''} ORDER BY id`) : [];
   if (total <= CORTO) return fijos;
 
   // En un texto largo el modelo pasa por alto datos sueltos: lo que se parece a la pregunta se le da además aparte.
@@ -62,5 +67,5 @@ export async function buscarConocimiento(consulta: string): Promise<{ titulo: st
   const palabras = [...new Set(consulta.toLowerCase().match(/[\p{L}\p{N}]{3,}/gu) ?? [])].slice(-24);
   if (!palabras.length) return fijos;
   const busqueda = palabras.map((p) => `"${p.length > 4 ? p.replace(/(es|s)$/, '') : p}"*`).join(' OR ');
-  return [...fijos, ...(await todas<{ titulo: string; texto: string }>(`SELECT titulo, texto FROM trozos WHERE trozos MATCH ? ${solo ? "AND articulo_id IN (SELECT id FROM articulos WHERE origen <> '')" : ''} ORDER BY bm25(trozos, 3.0, 1.0) LIMIT 8`, busqueda))];
+  return [...fijos, ...(await todas<{ titulo: string; texto: string }>(`SELECT titulo, texto FROM trozos WHERE trozos MATCH ? AND titulo <> '${FOTOS}' ${solo ? "AND articulo_id IN (SELECT id FROM articulos WHERE origen <> '')" : ''} ORDER BY bm25(trozos, 3.0, 1.0) LIMIT 8`, busqueda))];
 }

@@ -1,3 +1,15 @@
+import { Icono } from './Icono.tsx';
+import fadersHorizontal from '@iconify-icons/ph/faders-horizontal';
+import signOut from '@iconify-icons/ph/sign-out';
+import bellSimpleRinging from '@iconify-icons/ph/bell-simple-ringing';
+import books from '@iconify-icons/ph/books';
+import calendarDots from '@iconify-icons/ph/calendar-dots';
+import chats from '@iconify-icons/ph/chats';
+import browser from '@iconify-icons/ph/browser';
+import sunHorizon from '@iconify-icons/ph/sun-horizon';
+import shieldCheck from '@iconify-icons/ph/shield-check';
+import addressBook from '@iconify-icons/ph/address-book';
+import funnelSimple from '@iconify-icons/ph/funnel-simple';
 import type { ReactNode } from 'react';
 import { actions } from 'astro:actions';
 import { AppShell } from '@astryxdesign/core/AppShell';
@@ -6,26 +18,22 @@ import { Heading } from '@astryxdesign/core/Heading';
 import { HStack, Layout, LayoutContent, LayoutHeader, VStack } from '@astryxdesign/core/Layout';
 import { SideNav, SideNavHeading, SideNavItem, SideNavSection } from '@astryxdesign/core/SideNav';
 import { Text } from '@astryxdesign/core/Text';
-import {
-  AdjustmentsHorizontalIcon, ArrowRightStartOnRectangleIcon, BellIcon, BookOpenIcon, CalendarDaysIcon,
-  ChatBubbleLeftRightIcon, CodeBracketIcon, HomeIcon, ShieldCheckIcon, UsersIcon, ViewColumnsIcon,
-} from '@heroicons/react/24/outline';
 import { Entorno } from './Entorno.tsx';
 import type { Marco as DatosMarco } from '../lib/tipos.ts';
 
 const GESTION = [
-  { ruta: '/', nombre: 'Hoy', icono: HomeIcon },
-  { ruta: '/conversaciones', nombre: 'Conversaciones', icono: ChatBubbleLeftRightIcon },
-  { ruta: '/contactos', nombre: 'Contactos', icono: UsersIcon },
-  { ruta: '/embudo', nombre: 'Embudo', icono: ViewColumnsIcon },
-  { ruta: '/calendario', nombre: 'Calendario', icono: CalendarDaysIcon },
-  { ruta: '/recordatorios', nombre: 'Recordatorios', icono: BellIcon },
+  { ruta: '/', nombre: 'Hoy', icono: sunHorizon },
+  { ruta: '/conversaciones', nombre: 'Conversaciones', icono: chats },
+  { ruta: '/contactos', nombre: 'Contactos', icono: addressBook },
+  { ruta: '/embudo', nombre: 'Embudo', icono: funnelSimple },
+  { ruta: '/calendario', nombre: 'Calendario', icono: calendarDots },
+  { ruta: '/recordatorios', nombre: 'Recordatorios', icono: bellSimpleRinging },
 ];
-const CUENTA = { ruta: '/seguridad', nombre: 'Seguridad y datos', icono: ShieldCheckIcon };
+const CUENTA = { ruta: '/seguridad', nombre: 'Seguridad y datos', icono: shieldCheck };
 const AGENTE = [
-  { ruta: '/agente', nombre: 'Creación', icono: AdjustmentsHorizontalIcon },
-  { ruta: '/conocimiento', nombre: 'Conocimiento', icono: BookOpenIcon },
-  { ruta: '/web', nombre: 'Chat para tu página', icono: CodeBracketIcon },
+  { ruta: '/agente', nombre: 'Creación', icono: fadersHorizontal },
+  { ruta: '/conocimiento', nombre: 'Conocimiento', icono: books },
+  { ruta: '/web', nombre: 'Chat para tu página', icono: browser },
 ];
 
 export const Marca = ({ lado = 24 }: { lado?: number }) => (
@@ -42,7 +50,7 @@ export function Marco({ marco, children }: { marco: DatosMarco; children: ReactN
       key={ruta}
       href={ruta}
       label={nombre}
-      icon={icono}
+      icon={<Icono icon={icono} />}
       isSelected={marco.ruta === ruta}
       endContent={ruta === '/conversaciones' && marco.esperan ? <Badge variant="warning" label={`${marco.esperan} en espera`} /> : undefined}
     />
@@ -58,7 +66,7 @@ export function Marco({ marco, children }: { marco: DatosMarco; children: ReactN
                 {enlace(CUENTA)}
                 <SideNavItem
                   label="Salir"
-                  icon={ArrowRightStartOnRectangleIcon}
+                  icon={<Icono icon={signOut} />}
                   onClick={async () => {
                     await actions.salir({});
                     location.href = '/entrar';

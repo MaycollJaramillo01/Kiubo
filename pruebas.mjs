@@ -11,26 +11,18 @@ const nvidia = createServer(async (req, res) => {
   for await (const p of req) cuerpo += p;
   if (req.url === '/ntfy') return void (avisos.push(JSON.parse(cuerpo)), res.end('{}'));
   recibido.push({ ...JSON.parse(cuerpo), ruta: req.url, clave: req.headers['x-api-key'] ?? req.headers.authorization });
-  const turno = guion.shift();
+  const turno = guion.shift() ?? { estado: 500, codigo: 'pidió más de lo que dice el guion' };
   if (turno.tarda) await new Promise((listo) => setTimeout(listo, turno.tarda));
   if (turno.estado) return res.writeHead(turno.estado, { 'Content-Type': 'application/json' }).end(JSON.stringify({ error: { type: 'x', code: turno.codigo, message: turno.codigo ?? '' } }));
   if (req.url.startsWith('/v1/messages')) {
     const content = (turno.usa ?? []).map(([name, input], i) => ({ type: 'tool_use', id: `toolu_${recibido.length}_${i}`, name, input }));
     return res.writeHead(200, { 'Content-Type': 'application/json' }).end(JSON.stringify({ id: 'm', type: 'message', role: 'assistant', model: 'x', content, stop_reason: turno.corta ?? 'tool_use', usage: {} }));
   }
-  res.writeHead(200, { 'Content-Type': 'text/event-stream' });
-  const enviar = (delta) => `data: ${JSON.stringify({ choices: [{ delta }] })}\n\n`;
-  let salida = '';
-  for (const t of turno.texto ?? []) salida += enviar({ content: t });
-  for (const [i, [name, args]] of (turno.usa ?? []).entries()) {
-    const json = JSON.stringify(args);
-    salida += enviar({ tool_calls: [{ index: i, id: `t${i}`, function: { name, arguments: json.slice(0, 9) } }] });
-    salida += enviar({ tool_calls: [{ index: i, function: { arguments: json.slice(9) } }] });
-  }
-  const bytes = Buffer.from(`${salida}data: [DONE]\n\n`);
-  // Corta a mitad de línea y de una letra con tilde, como pasa en la red.
-  for (let i = 0; i < bytes.length; i += 37) res.write(bytes.subarray(i, i + 37));
-  if (!turno.cuelga) res.end();
+  const tool_calls = (turno.usa ?? []).map(([name, args], i) => ({ id: `t${i}`, type: 'function', function: { name, arguments: JSON.stringify(args) } }));
+  const salida = JSON.stringify({ choices: [{ message: { content: (turno.texto ?? []).join(''), tool_calls } }] });
+  res.writeHead(200, { 'Content-Type': 'application/json' });
+  if (turno.cuelga) res.write(salida.slice(0, 20));
+  else res.end(salida);
 });
 await new Promise((ok) => nvidia.listen(0, '127.0.0.1', ok));
 
@@ -41,7 +33,8 @@ Object.assign(process.env, {
 });
 const datos = await import('./src/lib/datos.ts');
 const { correr, todas } = await import('./src/lib/db.ts');
-const { atender, historial, idiomaDe, instrucciones, pideSilencio } = await import('./src/lib/agente.ts');
+const { deOtraCosa, malCopiado, repite, seDespide, sinInsistir, sinRespaldo, supone } = await import('./src/lib/hechos.ts');
+const { atender, historial, instrucciones, pideSilencio } = await import('./src/lib/agente.ts');
 const { borrarArticulo, buscarConocimiento, guardarArticulo, trocear } = await import('./src/lib/conocimiento.ts');
 const { ahora, fechaLarga, lunesDe, normalizar, sumarDias } = await import('./src/lib/fechas.ts');
 const { activarSegundo, cambiarClave, cerrarAcceso, cerrarLosDemas, codigoDe, entrar, estrenar, hayClaveDeAcceso, listarAccesos, prepararSegundo, quitarSegundo, sesionValida, salir, turnoDe, vaMuyRapido } = await import('./src/lib/sesion.ts');
@@ -62,6 +55,7 @@ const hablar = async (id, texto, corte = new AbortController()) => {
   for await (const e of atender(id, corte.signal, mensaje)) eventos.push(e);
   return eventos;
 };
+const dice = (chat, mas) => ({ usa: [['responder', { ya_dijo: '', quiere: '', idioma: 'español', dato: 'nada', no_esta: 'nada', chat, ...mas }]] });
 const leido = (e) => e.filter((x) => x.tipo === 'texto').map((x) => x.texto).join('');
 const galletas = (sesion) => ({ get: () => (sesion ? { value: sesion } : undefined) });
 const escribir = (cuerpo, { sesion, ip = '10.0.0.1' } = {}) => POST({ request: new Request('http://x', { method: 'POST', body: JSON.stringify(cuerpo) }), cookies: galletas(sesion), clientAddress: ip });
@@ -71,6 +65,83 @@ const nueva = () => datos.crearConversacion();
 const manana = sumarDias(ahora(), 1);
 
 const pruebas = {
+  async 'agente: cada turno lo decide el modelo con toda la conversación delante, y lo que afirma se comprueba aparte'() {
+    const catalogo = await guardarArticulo({ titulo: 'Productos', activo: true, contenido: 'Blusas desde $35.000 hasta $65.000.\nPijamas desde $45.000 hasta $75.000.' });
+    const url = 'https://example.org/blusa.jpg';
+    const fotos = await guardarArticulo({ titulo: 'Fotos de productos', activo: true, contenido: `Blusa básica | ${url}` });
+    try {
+      const id = await nueva();
+      const saludo = (await datos.leerMensajes(id))[0].texto;
+      const van = recibido.length;
+      const charla = [['Tengo 100 mil para un regalo', 'Con $100.000 le alcanza para una pijama.'], ['una pijama', '¿Qué talla necesita?'], ['10', '¿Qué color le gusta?'], ['amarillo', 'Pijama talla 10, amarilla. ¿A qué ciudad va?']];
+      for (const [cliente, agente] of charla) {
+        guion.push(dice(agente));
+        assert.equal(leido(await hablar(id, cliente)), agente);
+      }
+      assert.equal(recibido.length, van + charla.length, 'nada se contesta sin preguntarle al modelo');
+      const { messages, tools } = recibido.at(-1);
+      assert.deepEqual(messages.slice(1).map((m) => m.content), charla.flat().slice(0, -1), 'lee toda la charla, en orden');
+      assert.ok(saludo && messages[0].content.includes(`ya le escribiste: «${saludo}»`), 'sabe cómo saludó');
+
+      // La foto la elige por su nombre: el enlace no lo ve, y así no puede inventarse uno.
+      const { foto } = tools.find((t) => t.function.name === 'responder').function.parameters.properties;
+      assert.deepEqual(foto.enum, ['ninguna', 'Blusa básica']);
+      assert.ok(!JSON.stringify(recibido.at(-1)).includes(url));
+      guion.push(dice('Esta es.', { foto: 'Blusa básica' }), dice('¿Le gusta?', { foto: 'Otra que no existe' }));
+      assert.equal((await hablar(id, 'muéstreme la blusa')).find((e) => e.tipo === 'texto').foto, url);
+      assert.equal((await datos.leerMensajes(id)).at(-1).foto, url);
+      assert.equal((await hablar(id, 'a ver')).find((e) => e.tipo === 'texto').foto, undefined);
+      assert.match(recibido.at(-1).messages[0].content, /Blusa básica \(ya se la enviaste\)/);
+      guion.push(dice('Sí, esa misma. ¿La lleva?', { foto: 'Blusa básica' }), dice('Sí, esa misma. ¿La lleva?', { foto: 'ninguna' }));
+      assert.equal((await hablar(id, 'es la de algodón?')).find((e) => e.tipo === 'texto').foto, undefined, 'no manda la misma foto en cada mensaje');
+      assert.match(recibido.at(-1).messages.at(-1).content, /ya se la enviaste/);
+
+      // El precio de una cosa no vale para otra: si no viene en el trozo que copió, se le enseña de qué es y lo corrige él.
+      const rango = (que) => ({ dato: `${que} desde $45.000 hasta $75.000` });
+      guion.push(dice('Las pijamas van de $35.000 a $65.000.', { dato: 'precio de las pijamas' }), dice('Las pijamas van de $45.000 a $75.000.', rango('Pijamas')));
+      assert.equal(leido(await hablar(id, '¿y las pijamas?')), 'Las pijamas van de $45.000 a $75.000.');
+      assert.match(recibido.at(-1).messages.at(-1).content, /\$35\.000» está escrito así: «Blusas desde \$35\.000 hasta \$65\.000/);
+      guion.push(dice('Las blusas van de 35 mil a 65 mil pesos.', { dato: 'Blusas desde 35 mil hasta 65 mil pesos' }));
+      assert.equal(leido(await hablar(id, '¿y las blusas?')), 'Las blusas van de 35 mil a 65 mil pesos.', 'copiarlo con otra forma de escribir el precio no es inventarlo');
+      // Una cuenta con sus partes a la vista vale, y después puede repetir el total solo.
+      const partes = { dato: 'Blusas desde $35.000 hasta $65.000. Pijamas desde $45.000 hasta $75.000.' };
+      guion.push(dice('Blusa de $35.000 y pijama de $45.000: $80.000.', partes), dice('En total, $80.000.'));
+      await hablar(id, '¿cuánto es una de cada?');
+      assert.equal(leido(await hablar(id, 'o sea?')), 'En total, $80.000.');
+      // Un precio que nadie escribió no llega nunca.
+      const mala = dice('La blusa vale $52.000. ¿La quiere en talla 10?');
+      guion.push(mala, dice('Las blusas van de $35.000 a $65.000.', { dato: 'Blusas desde $35.000 hasta $65.000.' }));
+      assert.equal(leido(await hablar(id, '¿cuánto vale?')), 'Las blusas van de $35.000 a $65.000.');
+      assert.match(recibido.at(-1).messages.at(-1).content, /«\$52\.000» no está escrito/);
+      guion.push(mala, mala, mala);
+      assert.equal(leido(await hablar(id, '¿segura?')), 'Ese dato no lo tengo. El equipo lo puede confirmar. ¿La quiere en talla 10?', 'si insiste, solo se quita lo que no se sostiene');
+      // Tampoco se queda dando vueltas con la misma pregunta.
+      guion.push(dice('¿Qué talla necesita?'), dice('Entonces la 12.'));
+      assert.equal(leido(await hablar(id, 'mejor 12')), 'Entonces la 12.');
+      assert.deepEqual(repite('Para 7 años la talla es la 8.', ['Para 12 años la talla es la 12.'], 'para el de 7'), [], 'con otra cifra ya no es lo mismo');
+      const talla = 'Listo. ¿Qué talla necesita la niña?';
+      assert.equal(sinInsistir('El empaque de regalo es gratis. ¿Qué talla necesita la niña? Así le busco algo. ¿O prefiere un bono?', 'Empaque de regalo gratis', [talla]), 'El empaque de regalo es gratis. ¿O prefiere un bono?', 'la pregunta que acaba de hacer ya la tiene encima');
+      assert.equal(sinInsistir('Entendido, es niña. ¿Qué talla necesita la niña?', 'Niñas: blusas', ['es niña', talla]), 'Entendido, es niña. ¿Qué talla necesita la niña?', 'si lo demás no le cuenta nada nuevo, la pregunta se queda');
+      assert.equal(sinInsistir('Van de $45.000. ¿Qué talla necesita la niña?', 'Pijamas desde $45.000', [talla, 'El empaque es gratis.']), 'Van de $45.000. ¿Qué talla necesita la niña?', 'pero puede volver a ella');
+      assert.equal(repite('¿Qué talla necesita la niña? Así le busco algo.', [talla], 'me gusta la blusa').length, 1, 'si solo trae esa pregunta, no contesta nada');
+      assert.equal(sinInsistir('El empaque es gratis. ¿Qué talla necesita el niño?', 'Empaque gratis', [talla]), 'El empaque es gratis. ¿Qué talla necesita el niño?', 'preguntar por otro no es insistir');
+      const lista = 'Hay blusas de $35.000 a $65.000, jeans de $45.000 a $95.000 y pijamas de $45.000 a $75.000.';
+      assert.equal(repite(`¡Qué lindo! ${lista} El empaque es gratis.`, [`Con eso le alcanza. ${lista} ¿Cuál le gusta?`], 'es un regalo').length, 1, 'ni la misma lista otra vez');
+    } finally {
+      await borrarArticulo(fotos.id);
+      await borrarArticulo(catalogo.id);
+    }
+  },
+  'agente: distingue una cifra escrita, dicha por el cliente o calculada, de una inventada'() {
+    const escrito = 'Blusas desde $35.000 hasta $65.000. Pijamas desde $45.000. Envío de 3 a 5 días hábiles. Escribe al +57 300 555 0102. https://tienda.co/catalogo';
+    for (const [m, dicho = ''] of [
+      ['Van de $35.000 a $65.000.'], ['Desde 35 mil.'], ['Con sus $100.000 le alcanza.', 'tengo 100'], ['Una blusa de $35.000 y una pijama de $45.000 suman $80.000.'], ['Dos blusas de $35.000 son $70.000.'],
+      ['Le sobran $55.000 si lleva la de $45.000.', 'tengo 100 mil'], ['Llega de 3 a 5 días.'], ['Para una niña de 6 años.', 'tiene seis años'], ['Hay talla 10.'], ['Llame al +57 300 555 0102.'], ['Mire https://tienda.co/catalogo.'],
+    ]) assert.deepEqual(sinRespaldo(m, escrito, dicho), [], m);
+    for (const [m, dicho = ''] of [
+      ['Vale $52.000.'], ['Vale 52 mil pesos.'], ['El envío vale $10.000.', 'talla 10'], ['Todo queda en $83.000.'], ['Tarda entre 2 y 4 días.'], ['It takes 2 to 4 days.'], ['Hay 20% de descuento.'], ['Llame al 300 999 8877.'], ['Mire www.otra.com.'],
+    ]) assert.equal(sinRespaldo(m, escrito, dicho).length, 1, m);
+  },
   async 'fechas: rechaza las que no existen y calcula el lunes'() {
     assert.equal(normalizar('2026-02-31T10:00'), null);
     assert.equal(normalizar('mañana a las 3'), null);
@@ -184,44 +255,27 @@ const pruebas = {
     };
     const t = await instrucciones(a, 'hola');
     for (const x of [/Ayudar a la persona a elegir/, /de usted/, /Una o dos frases/, /1\. Pregunta la ocasión\n2\. Pregunta la talla/, /Si el cliente pide fotos: Pásalo/, /Cliente: ¿Hay rojo\?\nTú: Se lo confirmo/, /¿Qué talla usas\? \(necesario\)/, /Correo \(opcional\)/, /Nunca digas que algo está disponible/]) assert.match(t, x);
+    const saludado = await instrucciones({ ...a, saludo: '¡Hola! Bienvenido.', pasos: ['¡Hola! Bienvenido.', '¡Hola! Bienvenido. Pregunta la talla'] }, 'hola');
+    assert.match(saludado, /CONVERSACIÓN\n1\. Pregunta la talla\n/, 'el saludo ya salió: no lo repite, y el resto del paso se queda');
     const sin = await instrucciones({ ...a, guarda_contactos: false, agenda_citas: false, pasa_a_persona: false, pasos: [], situaciones: [], ejemplos: [] }, 'hola');
-    assert.doesNotMatch(sin, /DATOS QUE PIDES|PASOS DE|EJEMPLOS|guardar_contacto|agendar_cita|pasar_a_persona/);
+    assert.doesNotMatch(sin, /DATOS QUE PIDES|PASOS DE|EJEMPLOS|guardar_contacto|agendar_cita|«sigue»/);
   },
-  'agente: reconoce el idioma del cliente'() {
-    for (const [idioma, ...textos] of [
-      ['inglés', 'Hi, how much is a haircut with beard?', 'Hello', 'Do you open on Sundays?', 'Haircut and beard is $50.000.'], ['portugués', 'Oi, quanto custa o corte?', 'O corte custa $35.000.'], ['francés', 'Bonjour, avez-vous une place demain ?'],
-      [undefined, 'Hola', 'ola quiero una cita', '¿Tienen el Open Bar?', 'ok', '¿Cuánto cuesta el corte y la barba?', 'Sí', '300 555 0102', 'tienen wifi mientras espero?', 'Corte y barba: $50.000.', 'a las 3'],
-    ]) for (const t of textos) assert.equal(idiomaDe(t), idioma, t);
-    assert.equal(idiomaDe('ok', 'No', 'How much is it?', 'Hola, buenas'), 'inglés', 'un «ok» no cambia el idioma de la charla');
-    assert.equal(idiomaDe('¿Y en español?', 'How much is it?'), undefined);
-  },
-  async 'agente: si le escriben en inglés y contesta en español, se traduce antes de entregarlo'() {
+  async 'agente: el idioma lo reconoce el modelo, no una lista de palabras'() {
     const id = await nueva();
-    const dice = (mensaje) => ({ usa: [['responder', { pregunta: 'nada', dato: 'ninguna', revision: 'no preguntó', mensaje }]] });
-    guion.push(dice('Hola, ¿en qué te ayudo?'), { usa: [['traducir', { traducido: 'Hi, how can I help you?' }]] });
-    assert.deepEqual((await hablar(id, 'Hello, can you help me?')).filter((e) => e.tipo === 'texto').map((e) => e.texto), ['Hi, how can I help you?']);
-    assert.match(recibido.at(-1).messages[1].content, /Traduce al inglés este mensaje: «Hola/);
-    assert.match(recibido.at(-2).messages[0].content, /Contesta en inglés/);
-    for (const x of [fechaLarga(ahora()), `${fechaLarga(manana)} es ${manana}`]) assert.ok(recibido.at(-2).messages[0].content.includes(x), 'sabe en qué día está y qué fecha es mañana');
-    for (const [traducido, llega] of [['Corte: R$35.000.', 'Corte: $35.000.'], ['O corte custa $53.000.', 'El corte cuesta $35.000.']]) {
-      guion.push(dice('El corte cuesta $35.000.'), { usa: [['traducir', { traducido }]] });
-      assert.equal((await hablar(id, 'Oi, quanto custa o corte?')).find((e) => e.tipo === 'texto').texto, llega, 'la moneda y los precios no cambian');
-    }
-    const van = recibido.length;
-    guion.push(dice('We are open on Monday.'));
-    await hablar(id, 'When do you open?');
-    assert.equal(recibido.length, van + 1, 'si ya va en su idioma, no se gasta otra solicitud');
-    const antes = console.error;
-    console.error = () => {};
-    guion.push(dice('Hola, dime.'), { estado: 500 });
-    assert.equal((await hablar(id, 'Are you there? Please')).find((e) => e.tipo === 'texto').texto, 'Hola, dime.', 'si no se puede traducir, contesta igual');
-    console.error = antes;
+    guion.push(dice('Hola, ¿qué busca la persona?', { idioma: 'en' }), dice('Hi, how can I help you?', { idioma: 'en' }));
+    assert.equal(leido(await hablar(id, 'Hello, can you help me?')), 'Hi, how can I help you?', 'si se le va al español, lo escribe otra vez');
+    assert.match(recibido.at(-1).messages.at(-1).content, /Escríbelo todo en «en»/);
+    const { messages, tools } = recibido.at(-1);
+    const campos = Object.keys(tools.find((t) => t.function.name === 'responder').function.parameters.properties);
+    assert.deepEqual([campos.indexOf('idioma'), campos.indexOf('escribes_en') + 1], [1, campos.indexOf('chat')], 'primero mira en qué idioma le escriben, y lo recuerda justo antes de contestar');
+    for (const x of [`${fechaLarga(ahora())} de`, `Mañana es ${fechaLarga(manana)}.`, `mañana, ${fechaLarga(manana)} = ${manana}`]) assert.ok(messages[0].content.includes(x), 'sabe en qué día está y qué fecha es mañana');
   },
-  async 'agente: responde por partes y guarda el mensaje completo'() {
+  async 'agente: entrega y guarda el mensaje entero'() {
     const id = await nueva();
     guion.push({ texto: ['Sí, ', 'abrimos ', 'mañana.'] });
     const e = await hablar(id, '¿Abren mañana?');
-    assert.deepEqual(e.map((x) => x.tipo), ['texto', 'texto', 'texto', 'fin']);
+    assert.deepEqual(e.map((x) => x.tipo), ['texto', 'fin']);
+    assert.equal(leido(e), 'Sí, abrimos mañana.');
     assert.equal((await datos.leerMensajes(id)).at(-1).texto, 'Sí, abrimos mañana.');
     const pedido = recibido.at(-1);
     assert.equal(pedido.chat_template_kwargs.enable_thinking, false);
@@ -229,56 +283,99 @@ const pruebas = {
   },
   async 'agente: contesta con su herramienta, y no antes de saber cómo salió la acción'() {
     const id = await nueva();
-    guion.push({ usa: [['responder', { mensaje: 'Hola «Ana»:\n¿te "sirve"? **Sí** 😀' }]] });
+    guion.push({ usa: [['responder', { chat: 'Hola «Ana»:\n¿te "sirve"? **Sí** 😀' }]] });
     const e = await hablar(id, 'Hola');
-    assert.ok(e.filter((x) => x.tipo === 'texto').length >= 1);
+    assert.equal(e.filter((x) => x.tipo === 'texto').length, 1);
     assert.equal((await datos.leerMensajes(id)).at(-1).texto, 'Hola «Ana»:\n¿te "sirve"? Sí');
     assert.equal(recibido.at(-1).tool_choice, 'required');
-    guion.push({ usa: [['agendar_cita', { titulo: 'X', inicio: `${manana}T03:00` }], ['responder', { mensaje: 'Reservada.' }]] }, { usa: [['responder', { mensaje: 'A esa hora no se atiende.' }]] });
+    guion.push({ usa: [['agendar_cita', { titulo: 'X', inicio: `${manana}T03:00` }], ['responder', { chat: 'Reservada.' }]] }, { usa: [['responder', { chat: 'A esa hora no se atiende.' }]] });
     await hablar(id, 'A las 3 de la mañana');
     assert.equal((await datos.leerMensajes(id)).at(-1).texto, 'A esa hora no se atiende.');
   },
   async 'agente: si el dato no está escrito, no llega a decir ni que sí ni que no'() {
     const id = await nueva();
-    const inventa = { usa: [['responder', { dato: 'ninguna', revision: 'dato no lo contesta', mensaje: 'No, no tenemos parqueadero.' }]] };
-    guion.push(inventa, { usa: [['responder', { dato: 'ninguna', revision: 'dato no lo contesta', mensaje: 'No sé si hay parqueadero.' }]] });
+    const inventa = dice('No, no tenemos parqueadero. ¿Le ayudo a elegir?', { no_esta: 'si hay parqueadero' });
+    guion.push(inventa, dice('No sé si hay parqueadero.', { no_esta: 'si hay parqueadero' }));
     assert.equal(leido(await hablar(id, '¿Tienen parqueadero?')), 'No sé si hay parqueadero.');
-    assert.match(recibido.at(-1).messages[0].content, /AVISO\nLo que acaba de preguntar no está en/);
-    guion.push(inventa, inventa);
-    assert.equal(leido(await hablar(id, '¿Seguro?')), 'Ese dato no lo tengo. El equipo lo puede confirmar.', 'si insiste, se contesta por él');
-    guion.push({ usa: [['ver_horarios', { dia: manana }]] }, { usa: [['responder', { dato: 'ninguna', revision: 'dato no lo contesta', mensaje: 'Sí, hay hora a las 9.' }]] });
+    assert.match(recibido.at(-1).messages.at(-1).content, /No, no tenemos parqueadero\.» no sale de tus instrucciones/);
+    guion.push(inventa, inventa, inventa);
+    assert.equal(leido(await hablar(id, '¿Seguro?')), 'Ese dato no lo tengo. El equipo lo puede confirmar. ¿Le ayudo a elegir?', 'si insiste, se quita solo esa frase');
+    guion.push(dice('Sí, enviamos a Cali. El color rojo lo confirma el equipo.', { no_esta: 'color rojo' }));
+    assert.match(leido(await hablar(id, '¿Lo hay en rojo y me lo envían a Cali?')), /^Sí, enviamos/, 'un «sí» a otra cosa no se toca');
+    guion.push({ usa: [['ver_horarios', { dia: manana }]] }, dice('Sí, hay hora a las 9.', { dato: 'libres 09:00' }));
     assert.equal(leido(await hablar(id, '¿Hay hora mañana?')), 'Sí, hay hora a las 9.', 'lo que acaba de consultar no es inventado');
-    guion.push({ usa: [['responder', { pregunta: 'nada', dato: 'ninguna', revision: 'dato no lo contesta', mensaje: 'No, soy tu asistente virtual.' }]] });
+    guion.push(dice('No, soy tu asistente virtual.'));
     assert.equal(leido(await hablar(id, '¿Eres una persona?')), 'No, soy tu asistente virtual.', 'preguntar por él no es pedir un dato');
-    guion.push({ usa: [['responder', { pregunta: 'si hay descuento', dato: 'Los descuentos no están permitidos.', revision: 'dato lo contesta', mensaje: 'No puedo dar descuentos.' }]] });
+    guion.push(dice('No puedo dar descuentos.', { dato: 'No puedo dar descuentos.' }));
     assert.equal(leido(await hablar(id, '¿Me haces un descuento?')), 'No puedo dar descuentos.', 'seguir una regla no es inventar');
     const cambios = await guardarArticulo({ titulo: 'Cambios', contenido: 'No hacemos devoluciones de dinero.', activo: true });
-    guion.push({ usa: [['responder', { dato: 'No hacemos devoluciones de dinero.', revision: 'dato lo contesta', mensaje: 'No, no devolvemos dinero.' }]] });
+    guion.push(dice('No, no devolvemos dinero.', { dato: 'No hacemos devoluciones de dinero.' }));
     assert.equal(leido(await hablar(id, '¿Devuelven el dinero?')), 'No, no devolvemos dinero.', 'un «no» que sí está escrito se entrega');
-    const falsa = { usa: [['responder', { dato: 'Aceptamos cambios durante treinta días con la etiqueta puesta.', revision: 'dato lo contesta', mensaje: 'Tienes treinta días.' }]] };
-    guion.push(falsa, falsa);
+    const falsa = dice('Tienes treinta días.', { dato: 'Aceptamos cambios durante treinta días con la etiqueta puesta.' });
+    guion.push(falsa, falsa, falsa);
     assert.match(leido(await hablar(id, '¿Cuántos días tengo?')), /^Ese dato no lo tengo/, 'una cita que no existe no cuenta');
-    const plazo = { usa: [['responder', { pregunta: 'si llega a Pasto', dato: 'No hacemos devoluciones de dinero.', revision: 'no preguntó', mensaje: 'Tarda entre 3 y 5 días hábiles.' }]] };
-    guion.push(plazo, plazo);
+    const plazo = dice('Tarda entre 3 y 5 días hábiles.');
+    guion.push(plazo, plazo, plazo);
     assert.match(leido(await hablar(id, '¿Cuánto tarda a Pasto?')), /^Ese dato no lo tengo/, 'un plazo que nadie escribió no se entrega');
-    guion.push({ usa: [['responder', { dato: 'ninguna', revision: 'dato no lo contesta', mensaje: "I don't have that information, but the team can confirm it." }]] });
+    guion.push(dice("I don't have that information, but the team can confirm it.", { no_esta: 'si hay parqueadero' }));
     assert.match(leido(await hablar(id, 'Do you have parking?')), /^I don't have that/, 'reconocerlo en inglés también vale');
-    const ingles = { usa: [['responder', { dato: 'ninguna', revision: 'no preguntó', mensaje: 'It takes 3 to 5 days.' }]] };
-    guion.push(ingles, ingles, { usa: [['traducir', { traducido: "I don't have that." }]] });
-    assert.equal(leido(await hablar(id, 'How long does it take?')), "I don't have that.", 'un plazo inventado en inglés tampoco se entrega');
+    const ingles = dice('It takes 3 to 5 days.');
+    guion.push(ingles, ingles, ingles);
+    assert.doesNotMatch(leido(await hablar(id, 'How long does it take?')), /3 to 5/, 'un plazo inventado en inglés tampoco se entrega');
     await borrarArticulo(cambios.id);
+  },
+  async 'hechos: cada precio se compara con lo que escribió el dueño, lo escriba como lo escriba'() {
+    const escrito = 'Corte 35000\nCorte y barba: $50.000. Dura 45 minutos.\nBebés: gorros desde $10.000 y pijamas desde $40.000.\nPara todos: pijamas desde 45 mil.';
+    const fallos = (mensaje, dato = 'nada', dicho = '') => [sinRespaldo(mensaje, escrito, dicho).length, deOtraCosa(mensaje, dato, escrito, dicho).length];
+    assert.deepEqual(fallos('El corte vale $35.000 y dura 45 minutos.'), [0, 0]);
+    assert.deepEqual(fallos('El corte vale 42000.'), [1, 0], 'ese no lo escribió nadie');
+    assert.deepEqual(fallos('El corte vale $50.000.', 'Corte: $50.000'), [0, 1], 'ese es el de corte y barba, aunque diga que lo copió');
+    assert.ok(fallos('Hay gorros desde $45.000 y pijamas desde $10.000.')[1] > 1, 'cruzados');
+    assert.deepEqual(fallos('La pijama está desde $40.000.', 'Pijama para niña desde $40.000', 'para una niña'), [0, 1], 'ese es el de bebé');
+    assert.deepEqual(fallos('La pijama está desde $40.000.', 'nada', 'tengo un bebé'), [0, 0]);
+    assert.deepEqual(fallos('Su teléfono es 300 555 1234 y la cita es en 2026.', 'nada', '3005551234'), [0, 0], 'ni un teléfono ni un año son un precio');
+  },
+  'hechos: ni duda de lo que está escrito, ni se despide dos veces'() {
+    const envios = 'En Medellín y el área metropolitana (Envigado, Itagüí, La Estrella y Caldas) el domicilio vale $8.000 y llega en 24 horas. Al resto de Colombia vale $15.000.';
+    assert.deepEqual(deOtraCosa('El envío a Envigado vale $8.000.', 'Envío en Medellín y área metropolitana: $8.000', envios, ''), [], 'las comas del paréntesis no parten el renglón');
+    assert.equal(deOtraCosa('El envío a Cali vale $8.000.', 'Envío: $8.000', envios, '').length, 1);
+    const color = 'Si hay camiseta azul en talla 8';
+    assert.deepEqual(supone('Sí, enviamos a Envigado. El domicilio vale $8.000.', envios, color, envios, ''), [], 'lo que no sabe es otra cosa');
+    assert.equal(supone('Sí, tenemos parqueadero.', envios, color, envios, '').length, 1, 'eso no lo copió de ninguna parte');
+    assert.equal(supone('Sí, la camiseta azul la tenemos.', 'Camisetas', color, 'Camisetas', '').length, 1);
+    const adios = 'Le paso la conversación a una persona del equipo, que le escribirá por aquí en cuanto pueda. ¡Gracias!';
+    assert.ok(seDespide('Listo, Ana. Le paso la conversación a una persona del equipo, que le escribirá por aquí para confirmar la pijama en talla 10.', adios), 'aunque le añada algo');
+    assert.ok(!seDespide('¿Una persona del equipo? Le escribo yo por aquí.', adios));
+  },
+  async 'hechos: lo que dice haber copiado tiene los números donde los puso el dueño'() {
+    const escrito = 'Abrimos de 9 de la mañana a 7 de la noche.\nGuía de tallas por edad: 2 años, talla 2; 3 a 4 años, talla 4; 9 a 10 años, talla 10. El envío llega en 24 horas.';
+    const avisos = (dato, dicho = '') => malCopiado(dato, `${escrito}\n${dicho}`);
+    assert.match(avisos('Guía de tallas: 3 años, talla 3')[0], /Lo que está escrito es «3 a 4 años, talla 4»/, 'le enseña el renglón de verdad');
+    assert.deepEqual(avisos('Guía de tallas: 9 a 10 años, talla 10. Pijamas desde $45.000 y llega en 24 horas'), [], 'recortar no es cambiar, y los precios se miran aparte');
+    assert.deepEqual(avisos('3 camisetas', 'quiero tres camisetas'), [], 'lo dijo el cliente, con letras');
+    assert.deepEqual(avisos('nada'), []);
+  },
+  async 'modelo: si se queda colgado lo pide otra vez, y si solo va lento no pierde lo que llevaba'() {
+    const pide = async (...turnos) => {
+      guion.push(...turnos);
+      const { llamadas } = await pedirModelo([{ role: 'user', content: 'Hola' }], [], new AbortController().signal, Date.now() + 5000, 200);
+      return JSON.parse(llamadas[0].function.arguments).chat;
+    };
+    assert.equal(await pide({ texto: ['A medias'], cuelga: true }, dice('Aquí estoy.')), 'Aquí estoy.', 'colgado: vale la segunda');
+    assert.equal(await pide({ ...dice('La primera.'), tarda: 350 }, { ...dice('La segunda.'), tarda: 1500 }), 'La primera.', 'lento: vale la primera');
+    assert.equal(await pide({ ...dice('La primera.'), tarda: 350 }, { estado: 429 }), 'La primera.', 'aunque la segunda rebote');
   },
   async 'agente: si NVIDIA está saturada, espera y reintenta sin que se note'() {
     const id = await nueva();
-    guion.push({ estado: 429 }, { usa: [['responder', { pregunta: 'nada', dato: 'ninguna', revision: 'no preguntó', mensaje: 'Hola.' }]] });
+    guion.push({ estado: 429 }, dice('Hola.'));
     assert.deepEqual((await hablar(id, 'Buenas')).map((x) => x.tipo), ['texto', 'fin']);
     guion.push({ estado: 429 });
-    await assert.rejects(pedirModelo([{ role: 'user', content: 'x' }], [], new AbortController().signal, Date.now()).next(), /límite de solicitudes/, 'sin tiempo, avisa');
+    await assert.rejects(pedirModelo([{ role: 'user', content: 'x' }], [], new AbortController().signal, Date.now()), /límite de solicitudes/, 'sin tiempo, avisa');
     const corte = new AbortController();
     guion.push({ estado: 429 });
     setTimeout(() => corte.abort(), 300);
     const antes = Date.now();
-    await assert.rejects(pedirModelo([{ role: 'user', content: 'x' }], [], corte.signal, antes + 40_000).next());
+    await assert.rejects(pedirModelo([{ role: 'user', content: 'x' }], [], corte.signal, antes + 40_000));
     assert.ok(Date.now() - antes < 2000, 'si la persona lo detiene, no sigue esperando');
   },
   async 'agente: no guarda datos que el cliente no escribió'() {
@@ -286,6 +383,9 @@ const pruebas = {
     guion.push({ usa: [['guardar_contacto', { nombre: 'Lía' }]] }, { texto: ['¿Cómo te llamas?'] });
     await hablar(id, '¿Tienen sandalias?');
     assert.equal((await datos.leerConversacion(id)).contacto, null, '«sandalias» no es «Lía»');
+    guion.push({ usa: [['guardar_contacto', { nombre: '10' }]] }, dice('Talla 10, listo.'));
+    await hablar(id, '10');
+    assert.equal((await datos.leerConversacion(id)).contacto, null, 'una talla no es un nombre');
     guion.push({ usa: [['guardar_contacto', { nombre: 'Luz Paz', telefono: '555-1234567', correo: 'no@dicho.com' }]] }, { texto: ['Gracias.'] });
     await hablar(id, 'me llamo luz');
     const c = await datos.leerContacto((await datos.leerConversacion(id)).contacto_id);
@@ -295,7 +395,7 @@ const pruebas = {
     const id = await nueva();
     guion.push(
       { usa: [['guardar_contacto', { nombre: 'Ana Mejía', telefono: '9999-0000', interes: 'Página web' }], ['agendar_cita', { titulo: 'Reunión', inicio: `${manana}T15:00` }]] },
-      { usa: [['responder', { mensaje: '¿Te aparto una cita?' }]] },
+      { usa: [['responder', { chat: '¿Te aparto una cita?' }]] },
     );
     const e = await hablar(id, 'Soy Ana Mejía, 9999-0000, quiero una página web. Mañana a las 3');
     assert.equal(e.filter((x) => x.tipo === 'accion').length, 2);
@@ -309,7 +409,7 @@ const pruebas = {
 
     // La reserva trae los datos: con una sola acción queda el contacto y la cita.
     const directa = await nueva();
-    guion.push({ usa: [['agendar_cita', { titulo: 'Directa', inicio: `${manana}T11:00`, nombre: 'Sara Gil', telefono: '300 555 0144' }]] }, { usa: [['responder', { mensaje: 'Quedó a las 11:00 a. m.' }]] });
+    guion.push({ usa: [['agendar_cita', { titulo: 'Directa', inicio: `${manana}T11:00`, nombre: 'Sara Gil', telefono: '300 555 0144' }]] }, { usa: [['responder', { chat: 'Quedó a las 11:00 a. m.' }]] });
     assert.deepEqual((await hablar(directa, 'Mañana a las 11, soy Sara Gil, 300 555 0144')).map((x) => x.tipo), ['accion', 'accion', 'texto', 'fin']);
     const suya = (await datos.listarCitas(manana, sumarDias(manana, 1))).find((x) => x.titulo === 'Directa');
     assert.equal(suya.contacto, 'Sara Gil');
@@ -352,44 +452,43 @@ const pruebas = {
     const id = await nueva();
     const d = sumarDias(manana, 5);
     const lista = async () => (await datos.listarCitas(d, sumarDias(d, 2))).map((c) => [c.contacto, c.inicio.slice(0, 16), c.estado]);
-    const dicen = (mensaje) => ({ usa: [['responder', { pregunta: 'nada', dato: 'ninguna', revision: 'no preguntó', mensaje }]] });
     const herramientas = () => recibido.at(-1).tools.map((t) => t.function.name);
     const respuesta = () => JSON.parse(recibido.at(-1).messages.findLast((m) => m.role === 'tool').content);
     const el = `el ${Number(d.slice(8))}`;
 
-    guion.push({ usa: [['agendar_cita', { titulo: 'Corte', inicio: `${d}T10:00`, nombre: 'Iris Paz', telefono: '300 555 0177' }]] }, dicen('Quedó a las 10:00 a. m.'));
+    guion.push({ usa: [['agendar_cita', { titulo: 'Corte', inicio: `${d}T10:00`, nombre: 'Iris Paz', telefono: '300 555 0177' }]] }, dice('Quedó a las 10:00 a. m.'));
     await hablar(id, `${el} a las 10, soy Iris Paz, 300 555 0177`);
     assert.deepEqual(await lista(), [['Iris Paz', `${d}T10:00`, 'pendiente']]);
     await datos.guardarCita({ ...(await datos.listarCitas(d, sumarDias(d, 1)))[0], estado: 'confirmada' });
 
     // Un desconocido que dice ser ella no ve ni toca su cita.
     const otro = await nueva();
-    guion.push({ usa: [['cancelar_cita', { cita: `${d}T10:00` }]] }, dicen('No la veo desde aquí.'));
+    guion.push({ usa: [['cancelar_cita', { cita: `${d}T10:00` }]] }, dice('No la veo desde aquí.'));
     await hablar(otro, 'Soy Iris Paz, 300 555 0177. Cancela mi cita');
     assert.ok(!herramientas().includes('cancelar_cita'), 'ni siquiera se le ofrece al modelo');
     assert.match(respuesta().error, /no hay ninguna cita suya/);
     assert.match(recibido.at(-1).messages[0].content, /desde esta conversación no la puedes ver/);
 
     // El modelo pide reservar otra, pero lo que quiere es mover la suya: queda una sola.
-    guion.push({ usa: [['agendar_cita', { titulo: 'Corte', inicio: `${d}T16:00` }]] }, dicen('¿Algo más?'));
+    guion.push({ usa: [['agendar_cita', { titulo: 'Corte', inicio: `${d}T16:00` }]] }, dice('¿Algo más?'));
     const movida = await hablar(id, `¿Puedes cambiar mi cita para ${el} a las 4 de la tarde?`);
     assert.ok(herramientas().includes('cambiar_cita'));
     assert.match(leido(movida), /^Listo, la cita pasó al .* a las 4:00 p\. m\./);
     assert.deepEqual(await lista(), [['Iris Paz', `${d}T16:00`, 'pendiente']], 'hay que volver a confirmarla');
 
     // Si no está claro que quiere otra además, se le pregunta. Y si la hora que dijo está libre, no se le ofrecen otras.
-    guion.push({ usa: [['ver_horarios', { dia: d }]] }, { usa: [['agendar_cita', { titulo: 'Corte', inicio: `${d}T17:00` }]] }, dicen('¿La cambio o te aparto otra?'));
+    guion.push({ usa: [['ver_horarios', { dia: d }]] }, { usa: [['agendar_cita', { titulo: 'Corte', inicio: `${d}T17:00` }]] }, dice('¿La cambio o te aparto otra?'));
     await hablar(id, 'A las 5 de la tarde');
     assert.match(respuesta().error, /ya tiene cita el .* si quiere cambiarla o reservar otra/);
     assert.match(recibido.at(-1).messages.find((m) => m.role === 'tool').content, /las 5:00 p\. m\., y ese día está libre/);
     assert.equal((await lista()).length, 1);
 
     // Tampoco se mueve a una hora que no eligió, ni encima de otra cita. Media hora más tarde no choca consigo misma.
-    guion.push({ usa: [['cambiar_cita', { cita: `${d}T16:00`, inicio: `${d}T12:00` }]] }, dicen('¿A qué hora?'));
+    guion.push({ usa: [['cambiar_cita', { cita: `${d}T16:00`, inicio: `${d}T12:00` }]] }, dice('¿A qué hora?'));
     await hablar(id, 'Mejor muévela a otra hora');
     assert.match(respuesta().error, /no ha elegido esa hora/);
     const ajena = await datos.guardarCita({ titulo: 'Ajena', contacto_id: null, inicio: `${d}T18:00:00`, minutos: 30, notas: '', estado: 'confirmada' });
-    guion.push({ usa: [['cambiar_cita', { cita: `${d}T16:00`, inicio: `${d}T18:00` }]] }, dicen('Está ocupado.'));
+    guion.push({ usa: [['cambiar_cita', { cita: `${d}T16:00`, inicio: `${d}T18:00` }]] }, dice('Está ocupado.'));
     await hablar(id, 'A las 6 de la tarde');
     assert.match(respuesta().error, /ocupado/);
     await datos.borrarCita(ajena.id);
@@ -398,28 +497,28 @@ const pruebas = {
 
     // Con dos citas, primero hay que saber cuál.
     const segunda = await datos.guardarCita({ titulo: 'Barba', contacto_id: (await datos.leerConversacion(id)).contacto_id, inicio: `${sumarDias(d, 1)}T09:00:00`, minutos: 30, notas: '', estado: 'confirmada' });
-    guion.push({ usa: [['cancelar_cita', { cita: `${sumarDias(d, 1)}T09:00` }]] }, dicen('¿Cuál de las dos?'));
+    guion.push({ usa: [['cancelar_cita', { cita: `${sumarDias(d, 1)}T09:00` }]] }, dice('¿Cuál de las dos?'));
     await hablar(id, 'Cancela mi cita');
     assert.match(respuesta().error, /Tiene varias citas/);
-    guion.push({ usa: [['cancelar_cita', { cita: `${sumarDias(d, 1)}T09:00` }]] }, dicen('Quedó cancelada.'));
+    guion.push({ usa: [['cancelar_cita', { cita: `${sumarDias(d, 1)}T09:00` }]] }, dice('Quedó cancelada.'));
     await hablar(id, `Cancela la del ${Number(segunda.inicio.slice(8, 10))}`);
     assert.deepEqual((await lista()).map((c) => c[1]), [`${d}T16:15`]);
 
     // Moverla a la hora que ya tiene no cambia nada: ni pierde la confirmación.
     const [quieta] = await datos.listarCitas(d, sumarDias(d, 1));
     await datos.guardarCita({ ...quieta, estado: 'confirmada' });
-    guion.push({ usa: [['cambiar_cita', { cita: `${d}T16:15`, inicio: `${d}T16:15` }]] }, dicen('Sigue a las 4:15 p. m.'));
+    guion.push({ usa: [['cambiar_cita', { cita: `${d}T16:15`, inicio: `${d}T16:15` }]] }, dice('Sigue a las 4:15 p. m.'));
     await hablar(id, 'A la misma hora');
     assert.deepEqual(await lista(), [['Iris Paz', `${d}T16:15`, 'confirmada']]);
 
     // Preguntar no es cancelar.
-    guion.push({ usa: [['cancelar_cita', { cita: `${d}T16:15` }]] }, dicen('¿Quieres que cancele tu cita?'));
+    guion.push({ usa: [['cancelar_cita', { cita: `${d}T16:15` }]] }, dice('¿Quieres que cancele tu cita?'));
     await hablar(id, '¿Se puede cancelar?');
     assert.match(respuesta().error, /preguntarle si quiere cancelar/);
     assert.equal((await lista()).length, 1);
     await activarAvisos(true);
     avisos.length = 0;
-    guion.push({ usa: [['cancelar_cita', { cita: `${d}T16:15` }]] }, dicen('Que tengas buen día.'));
+    guion.push({ usa: [['cancelar_cita', { cita: `${d}T16:15` }]] }, dice('Que tengas buen día.'));
     assert.match(leido(await hablar(id, 'Sí')), /quedó cancelada/);
     assert.deepEqual([await lista(), avisos.map((x) => x.message)], [[], ['Un cliente canceló su cita.']]);
     assert.ok((await datos.leerMensajes(id)).some((m) => m.autor === 'sistema' && /canceló la cita/.test(m.texto)));
@@ -517,7 +616,7 @@ const pruebas = {
     assert.equal((await escribir({ texto: 'Hola' })).status, 403, 'apagado, no entra nadie');
     assert.equal((await escribir({ texto: 'Hola', prueba: true })).status, 401, 'el de prueba pide tu sesión');
     await datos.guardarAgente({ ...a, pide_permiso: false, web_activo: true });
-    guion.push({ usa: [['pasar_a_persona', { motivo: 'Cliente difícil' }]] }, { texto: ['Te paso.'] });
+    guion.push(dice('Te paso.', { quiere: 'Cliente difícil', sigue: 'el equipo' }));
     const e = await eventosDe(await escribir({ texto: 'Quiero hablar con alguien' }));
     assert.deepEqual([e[0].tipo, e.some((x) => x.tipo === 'accion'), leido(e)], ['conversacion', false, 'Te paso.']);
     const { ficha } = e[0];
@@ -566,7 +665,7 @@ const pruebas = {
     const pasado = sumarDias(manana, 1);
     let dice = 'Quiero una cita por la mañana. Soy Eva, 300 111. Sí, no';
     const pedir = async (...usa) => {
-      guion.push({ usa }, { texto: ['Ok.'] });
+      guion.push({ usa }, { texto: [`Ok ${'x'.repeat(recibido.length % 50)}.`] });
       await hablar(id, dice);
       return recibido.at(-1).messages.filter((m) => m.role === 'tool').map((m) => JSON.parse(m.content));
     };
@@ -586,7 +685,7 @@ const pruebas = {
       ['guardar_contacto', { nombre: 'Eva', telefono: '300 111', respuestas: [{ pregunta: '¿Es tu primera vez?', respuesta: 'Sí' }, { pregunta: 'Inventada', respuesta: 'x' }] }],
       ['agendar_cita', { titulo: 'Valoración', inicio: `${pasado}T10:00` }],
     );
-    assert.deepEqual([guardado.guardado, guardado.todavia_falta, reservada.agendada], [true, undefined, true]);
+    assert.deepEqual([guardado, reservada.agendada], [{ guardado: true }, true]);
     const contacto = await datos.leerContacto((await datos.leerConversacion(id)).contacto_id);
     assert.equal(contacto.notas, '¿Es tu primera vez? → Sí');
     const [horas] = await pedir(['ver_horarios', { dia: pasado }]);
@@ -597,6 +696,25 @@ const pruebas = {
     await datos.guardarAgente({ ...a, anticipacion: 300 });
     assert.match((await pedir(['agendar_cita', { titulo: 'X', inicio: `${pasado}T15:00` }]))[0].error, /anticipación/);
     await datos.guardarAgente(a);
+  },
+  async 'agente: lo que el cliente ya dijo, dicho está, aunque la respuesta lleve otras palabras'() {
+    const antes = await datos.leerAgente();
+    const [edad, quien, pago] = ['¿Qué edad o talla tiene?', '¿Es para niño o niña?', '¿Cómo prefiere pagar?'];
+    await datos.guardarAgente({ ...antes, preguntas: [edad, quien, pago].map((texto) => ({ texto, necesaria: true })) });
+    const id = await nueva();
+    guion.push(dice('¿Qué edad tiene?'));
+    await hablar(id, 'un regalo para mi sobrina');
+    guion.push(dice('¿Cómo se llama usted?'));
+    await hablar(id, '10');
+    const guarda = { usa: [['guardar_contacto', { nombre: 'Orlando', respuestas: [
+      { pregunta: edad, dijo: '10', respuesta: 'talla 10' }, { pregunta: quien, dijo: 'mi sobrina', respuesta: 'niña' }, { pregunta: pago, dijo: 'con tarjeta', respuesta: 'tarjeta' },
+    ] }]] };
+    guion.push(guarda, dice('¿Cómo se llama usted?'), dice('Gracias, Orlando. ¿Recoge en la tienda?'));
+    assert.equal(leido(await hablar(id, 'Orlando')), 'Gracias, Orlando. ¿Recoge en la tienda?', 'aunque guarde algo, no repite la pregunta');
+    const { notas } = await datos.leerContacto((await datos.leerConversacion(id)).contacto_id);
+    assert.equal(notas, `${edad} → talla 10\n${quien} → niña`, 'lo que no dijo no se guarda');
+    assert.ok(!recibido.at(-1).messages.some((m) => /todavia_falta/.test(m.content)), 'ni le dice que lo vuelva a preguntar');
+    await datos.guardarAgente(antes);
   },
   async 'agente: no ejecuta lo que no está permitido'() {
     const a = await datos.leerAgente();
@@ -610,8 +728,13 @@ const pruebas = {
   },
   async 'relevo: pasa a persona, espera, y vuelve al agente'() {
     const id = await nueva();
-    guion.push({ usa: [['pasar_a_persona', { motivo: 'Quiere un descuento' }]] }, { texto: ['Te paso con el equipo.'] });
-    await hablar(id, 'Quiero un descuento');
+    guion.push(dice('Te paso con el equipo.', { quiere: 'Quiere un descuento', ya_dijo: 'Busca una pijama talla 10.', no_esta: 'color amarillo', sigue: 'el equipo' }));
+    assert.deepEqual((await hablar(id, 'Quiero un descuento')).map((e) => e.tipo), ['accion', 'texto', 'espera'], 'si dice que la pasa, la pasa');
+    assert.equal((await datos.leerConversacion(id)).motivo, 'Quiere un descuento. Busca una pijama talla 10. Falta confirmar: color amarillo.');
+    const { mensaje_pasa } = await datos.leerAgente();
+    const olvida = await nueva();
+    guion.push(dice(`Claro. ${mensaje_pasa || 'Una persona del equipo continúa por aquí.'}`, { sigue: 'la persona' }));
+    assert.equal((await hablar(olvida, 'Quiero hablar con alguien')).at(-1).tipo, 'espera', 'si se despide, la pasa aunque se le olvide marcarlo');
     assert.ok((await datos.listarEnEspera()).some((v) => v.id === id));
     assert.deepEqual(await hablar(id, '¿Hola?'), [{ tipo: 'espera' }]);
     await datos.responderComoPersona(id, 'Hola, soy del equipo.');
@@ -619,13 +742,23 @@ const pruebas = {
     await datos.cambiarModo(id, 'agente');
     guion.push({ texto: ['Sigo yo.'] });
     assert.equal((await hablar(id, 'Gracias')).at(-1).tipo, 'fin');
-    // Reserva y además la pasa: aunque el modelo falle después, el cliente lee las dos cosas.
+    // Reserva y además la pasa: aunque el modelo se olvide de la cita, el cliente lee las dos cosas.
     const dos = await nueva();
     const dia = sumarDias(manana, 8);
-    guion.push({ usa: [['agendar_cita', { titulo: 'X', inicio: `${dia}T09:00`, nombre: 'Gael Ruiz', telefono: '300 555 0188' }], ['pasar_a_persona', { motivo: 'Quiere factura' }]] }, { estado: 500 });
+    guion.push({ usa: [['agendar_cita', { titulo: 'X', inicio: `${dia}T09:00`, nombre: 'Gael Ruiz', telefono: '300 555 0188' }]] }, dice('Con gusto.', { quiere: 'Quiere factura', sigue: 'el equipo' }));
     assert.match(leido(await hablar(dos, `el ${Number(dia.slice(8))} a las 9, soy Gael Ruiz, 300 555 0188, y necesito factura`)), /a las 9:00 a\. m\..*Te paso con alguien/);
-    const roles = (await historial(id)).map((m) => m.role);
+    const roles = historial(await datos.leerMensajes(id)).map((m) => m.role);
     assert.ok(roles.every((r, i) => r !== roles[i - 1]), 'los turnos deben alternarse');
+  },
+  async 'respuesta vacía: se la vuelve a pedir y, si no hay forma, avisa'() {
+    const id = await nueva();
+    guion.push({}, { texto: ['¿En qué puedo ayudarle?'] });
+    assert.equal(leido(await hablar(id, 'Hola')), '¿En qué puedo ayudarle?');
+    assert.match(recibido.at(-1).messages.at(-1).content, /llegó vacío/);
+    guion.push({}, {}, {});
+    const eventos = await hablar(id, 'Cuénteme más');
+    assert.match(eventos.at(-1).texto, /respondió vacío/);
+    assert.equal((await datos.leerMensajes(id)).at(-1).autor, 'cliente', 'no se inventa una respuesta');
   },
   async 'errores de NVIDIA: aviso claro y sin mensaje vacío guardado'() {
     const id = await nueva();
@@ -637,21 +770,29 @@ const pruebas = {
     assert.match(e[0].texto, /Conexión/);
     assert.equal((await datos.leerMensajes(id)).at(-1).autor, 'cliente');
   },
-  async 'conexión: comprueba la clave, la de pantalla manda y nunca sale completa'() {
+  async 'conexión: comprueba la clave, la del servidor manda y nunca sale completa'() {
     guion.push({ estado: 403 });
     assert.match(await problemaConLaClave('nvidia', 'mala'), /no reconoce/);
     guion.push({ texto: ['H'] });
     assert.equal(await problemaConLaClave('nvidia', 'buena'), undefined);
     assert.deepEqual((await conexion()).claves.nvidia, { origen: 'archivo', fin: 'ueba' });
     await guardarClave('nvidia', 'nvapi-secreta-9876');
-    assert.deepEqual((await conexion()).claves.nvidia, { origen: 'pantalla', fin: '9876' });
+    assert.deepEqual((await conexion()).claves.nvidia, { origen: 'archivo', fin: 'ueba' }, 'la de pantalla no la tapa');
+    await guardarClave('claude', 'sk-secreta-1234');
+    assert.deepEqual((await conexion()).claves.claude, { origen: 'pantalla', fin: '1234' }, 'sin una en el servidor, vale la de pantalla');
+    await correr("DELETE FROM conexiones WHERE nombre = 'modelo'");
+    process.env.ANTHROPIC_API_KEY = 'sk-del-servidor';
+    const { enUso, claves } = await conexion();
+    delete process.env.ANTHROPIC_API_KEY;
+    assert.deepEqual([enUso, claves.claude], ['claude', { origen: 'archivo', fin: 'idor' }]);
     assert.ok(!JSON.stringify(await conexion()).includes('secreta'));
+    await correr("DELETE FROM conexiones WHERE nombre IN ('nvidia', 'claude')");
   },
   async 'modelos: OpenAI y Claude hacen lo mismo que NVIDIA, y avisan si no hay saldo'() {
     const antes = console.error;
     console.error = () => {};
     for (const [p, mala] of [['openai', { estado: 429, codigo: 'insufficient_quota' }], ['claude', { estado: 400, codigo: 'Your credit balance is too low' }]]) {
-      guion.push({ estado: 401 }, mala, { usa: [['responder', { mensaje: 'x' }]] });
+      guion.push({ estado: 401 }, mala, { usa: [['responder', { chat: 'x' }]] });
       assert.match(await problemaConLaClave(p, 'mala'), /no reconoce/);
       assert.match(await problemaConLaClave(p, 'pobre'), /no tiene saldo/);
       assert.equal(await problemaConLaClave(p, 'buena'), undefined);
@@ -659,7 +800,7 @@ const pruebas = {
       assert.equal((await conexion()).enUso, p);
       const id = await nueva();
       const dia = sumarDias(manana, p === 'claude' ? 3 : 4);
-      guion.push({ usa: [['ver_horarios', { dia }]] }, { usa: [['responder', { pregunta: 'nada', dato: 'ninguna', revision: 'no preguntó', mensaje: '¿Te sirve a las 9?' }]] });
+      guion.push({ usa: [['ver_horarios', { dia }]] }, dice('¿Te sirve a las 9?'));
       assert.equal((await hablar(id, '¿Qué horas hay?')).find((e) => e.tipo === 'texto').texto, '¿Te sirve a las 9?');
       const [uno, dos] = recibido.slice(-2);
       assert.ok(dos.clave.endsWith(`clave-de-${p}`));
@@ -834,13 +975,18 @@ const pruebas = {
     await cerrarLosDemas(fichas[0]);
     assert.deepEqual(await Promise.all(fichas.map(sesionValida)), [true, false, false]);
   },
-  async 'detener: conserva lo que ya se leyó'() {
+  async 'detener: queda guardado lo que ya se leyó, y nada más'() {
     const id = await nueva();
     const corte = new AbortController();
-    guion.push({ texto: ['Primera parte. '], cuelga: true });
+    guion.push({ texto: ['Ya lo leyó.'] });
     await datos.agregarMensaje(id, 'cliente', 'Cuéntame');
     for await (const e of atender(id, corte.signal)) if (e.tipo === 'texto') corte.abort();
-    assert.equal((await datos.leerMensajes(id)).at(-1).texto, 'Primera parte.');
+    assert.equal((await datos.leerMensajes(id)).at(-1).texto, 'Ya lo leyó.');
+    const antes = new AbortController();
+    guion.push({ texto: ['A medias'], cuelga: true });
+    setTimeout(() => antes.abort(), 200);
+    assert.deepEqual(await hablar(id, 'Sigue', antes), []);
+    assert.equal((await datos.leerMensajes(id)).at(-1).texto, 'Sigue');
   },
   async 'contraseña: se crea una sola vez, se guarda cifrada y la de la configuración manda'() {
     assert.ok('error' in (await estrenar('otra-contraseña')), 'con CLAVE_ACCESO no se puede crear');

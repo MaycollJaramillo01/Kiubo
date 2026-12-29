@@ -51,8 +51,8 @@ const ESPERA = `v.modo = 'persona' AND (m.autor = 'cliente' OR v.motivo <> '')`;
 export const listarConversaciones = () => todas<Conversacion>(`${CONVERSACION} ORDER BY v.actualizada DESC, v.id DESC LIMIT 200`);
 export const listarEnEspera = () => todas<Conversacion>(`${CONVERSACION} WHERE ${ESPERA} ORDER BY v.actualizada`);
 export const leerConversacion = (id: number) => una<Conversacion>(`${CONVERSACION} WHERE v.id = ?`, id);
-export const leerMensajes = (id: number) =>
-  todas<Mensaje>('SELECT id, autor, texto, creado FROM mensajes WHERE conversacion_id = ? ORDER BY id', id);
+export const leerMensajes = async (id: number): Promise<Mensaje[]> =>
+  (await todas<Mensaje>('SELECT id, autor, texto, creado, foto FROM mensajes WHERE conversacion_id = ? ORDER BY id', id)).map(({ foto, ...mensaje }) => foto ? { ...mensaje, foto } : mensaje);
 
 // «permiso»: el aviso de datos que la persona acepta. Se guarda tal como lo leyó, para poder demostrarlo.
 // «ficha»: la llave con la que esa persona vuelve a su conversación. Aquí solo queda su huella.
@@ -65,10 +65,10 @@ export async function crearConversacion(permiso = '', canal: Conversacion['canal
 }
 export const leerPorFicha = (ficha: string) => una<Pick<Conversacion, 'id' | 'canal' | 'modo' | 'vuelve'>>('SELECT id, canal, modo, vuelve FROM conversaciones WHERE huella = ?', huella(ficha));
 // Devuelve el número del mensaje.
-export async function agregarMensaje(conversacion: number, autor: Autor, texto: string) {
+export async function agregarMensaje(conversacion: number, autor: Autor, texto: string, foto?: string) {
   const creado = ahora();
   const [{ id }] = await juntos(
-    ['INSERT INTO mensajes (conversacion_id, autor, texto, creado) VALUES (?, ?, ?, ?)', conversacion, autor, texto, creado],
+    ['INSERT INTO mensajes (conversacion_id, autor, texto, creado, foto) VALUES (?, ?, ?, ?, ?)', conversacion, autor, texto, creado, foto ?? null],
     ['UPDATE conversaciones SET actualizada = ? WHERE id = ?', creado, conversacion],
   );
   return id;

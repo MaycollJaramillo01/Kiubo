@@ -1,3 +1,5 @@
+import { Icono } from '../componentes/Icono.tsx';
+import magnifyingGlass from '@iconify-icons/ph/magnifying-glass';
 import { useMemo, useState } from 'react';
 import { actions } from 'astro:actions';
 import { AlertDialog } from '@astryxdesign/core/AlertDialog';
@@ -76,7 +78,7 @@ function Contenido({ inicial, abrir }: { inicial: Contacto[]; abrir: number | nu
       {contactos.length ? (
         <VStack gap={4}>
           <HStack gap={2} wrap="wrap">
-            <TextInput label="Buscar contactos" isLabelHidden type="search" startIcon="search" hasClear placeholder="Nombre, teléfono, correo o nota" width={320} value={busca} onChange={setBusca} />
+            <TextInput label="Buscar contactos" isLabelHidden type="search" startIcon={<Icono icon={magnifyingGlass} size={16} />} hasClear placeholder="Nombre, teléfono, correo o nota" width={320} value={busca} onChange={setBusca} />
             {etiquetas.length ? (
               <Selector label="Filtrar por etiqueta" isLabelHidden hasClear placeholder="Todas las etiquetas" width={200} options={etiquetas} value={etiqueta} onChange={setEtiqueta} />
             ) : null}

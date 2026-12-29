@@ -153,8 +153,8 @@ export const correr = async (...orden: Orden) => void (await motor([orden]));
 export const insertar = async (...orden: Orden) => (await motor([orden]))[0].id;
 
 // Columnas que llegaron después. A una base que ya existe hay que añadírselas.
-const tiene = await todas<{ tabla: string; name: string }>("SELECT 'conversaciones' AS tabla, name FROM pragma_table_info('conversaciones') UNION ALL SELECT 'articulos', name FROM pragma_table_info('articulos')");
-for (const [tabla, columna, tipo] of [['conversaciones', 'canal', "TEXT NOT NULL DEFAULT 'prueba'"], ['conversaciones', 'huella', 'TEXT'], ['conversaciones', 'vuelve', "TEXT NOT NULL DEFAULT ''"], ['articulos', 'origen', "TEXT NOT NULL DEFAULT ''"]])
+const tiene = await todas<{ tabla: string; name: string }>("SELECT 'conversaciones' AS tabla, name FROM pragma_table_info('conversaciones') UNION ALL SELECT 'articulos', name FROM pragma_table_info('articulos') UNION ALL SELECT 'mensajes', name FROM pragma_table_info('mensajes')");
+for (const [tabla, columna, tipo] of [['mensajes', 'foto', 'TEXT'], ['conversaciones', 'canal', "TEXT NOT NULL DEFAULT 'prueba'"], ['conversaciones', 'huella', 'TEXT'], ['conversaciones', 'vuelve', "TEXT NOT NULL DEFAULT ''"], ['articulos', 'origen', "TEXT NOT NULL DEFAULT ''"]])
   if (!tiene.some((c) => c.tabla === tabla && c.name === columna))
     await correr(`ALTER TABLE ${tabla} ADD COLUMN ${columna} ${tipo}`).catch((error) => {
       if (!/duplicate column/i.test(String(error))) throw error; // otro arranque la añadió al mismo tiempo

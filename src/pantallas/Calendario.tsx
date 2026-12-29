@@ -1,10 +1,13 @@
+import { Icono } from '../componentes/Icono.tsx';
+import caretLeft from '@iconify-icons/ph/caret-left';
+import caretRight from '@iconify-icons/ph/caret-right';
+import plus from '@iconify-icons/ph/plus';
 import { useState } from 'react';
 import { actions } from 'astro:actions';
 import { Button } from '@astryxdesign/core/Button';
 import { ButtonGroup } from '@astryxdesign/core/ButtonGroup';
 import { DateTimeInput, type ISODateTimeString } from '@astryxdesign/core/DateTimeInput';
 import { Heading } from '@astryxdesign/core/Heading';
-import { Icon } from '@astryxdesign/core/Icon';
 import { IconButton } from '@astryxdesign/core/IconButton';
 import { HStack, VStack } from '@astryxdesign/core/Layout';
 import { Selector } from '@astryxdesign/core/Selector';
@@ -12,7 +15,6 @@ import { Switch } from '@astryxdesign/core/Switch';
 import { Text } from '@astryxdesign/core/Text';
 import { TextArea } from '@astryxdesign/core/TextArea';
 import { TextInput } from '@astryxdesign/core/TextInput';
-import { ChevronLeftIcon, ChevronRightIcon, PlusIcon } from '@heroicons/react/24/outline';
 import { contar, Ficha, SelectorContacto, useEnvio } from '../componentes/Ficha.tsx';
 import { Marco, Pantalla } from '../componentes/Marco.tsx';
 import { dia, fechaCorta, fechaLarga, hora, nombreDia, sumarDias } from '../lib/fechas.ts';
@@ -50,9 +52,9 @@ function Contenido({ lunes, inicial, contactos, hoy }: { lunes: string; inicial:
       acciones={
         <>
           <ButtonGroup label="Cambiar de semana">
-            <IconButton label="Semana anterior" icon={<Icon icon={ChevronLeftIcon} />} href={`/calendario?semana=${sumarDias(lunes, -7)}`} />
+            <IconButton label="Semana anterior" icon={<Icono icon={caretLeft} />} href={`/calendario?semana=${sumarDias(lunes, -7)}`} />
             <Button label="Hoy" href="/calendario" />
-            <IconButton label="Semana siguiente" icon={<Icon icon={ChevronRightIcon} />} href={`/calendario?semana=${sumarDias(lunes, 7)}`} />
+            <IconButton label="Semana siguiente" icon={<Icono icon={caretRight} />} href={`/calendario?semana=${sumarDias(lunes, 7)}`} />
           </ButtonGroup>
           <Button label="Nueva cita" variant="primary" onClick={() => nueva(dias.includes(dia(hoy)) ? hoy : lunes)} />
         </>
@@ -66,7 +68,7 @@ function Contenido({ lunes, inicial, contactos, hoy }: { lunes: string; inicial:
                 <Heading level={2}>
                   {nombreDia(d).slice(0, 3)} {Number(d.slice(8))}{d === dia(hoy) ? <Text color="secondary"> hoy</Text> : null}
                 </Heading>
-                <IconButton size="sm" variant="ghost" label={`Añadir cita el ${fechaLarga(d)}`} icon={<Icon icon={PlusIcon} />} onClick={() => nueva(d)} />
+                <IconButton size="sm" variant="ghost" label={`Añadir cita el ${fechaLarga(d)}`} icon={<Icono icon={plus} />} onClick={() => nueva(d)} />
               </HStack>
               {citas.filter((c) => dia(c.inicio) === d).map((c) => (
                 <button key={c.id} type="button" className="cita" data-estado={c.estado} onClick={() => setB(c)}>

@@ -104,7 +104,7 @@ export function Charla({ prueba = false, agente, saludo, aviso, hoy, cabecera }:
     const globo = siguiente.current--; // el de su respuesta
     let recibido = '';
     let abierta = () => {};
-    const anadir = (id: number, autor: Autor, t: string) => setMensajes((m) => [...m, { id, autor, texto: t, creado: aTexto(new Date(Date.now() + desfase.current)) }]);
+    const anadir = (id: number, autor: Autor, t: string, foto?: string) => setMensajes((m) => [...m, { id, autor, texto: t, foto, creado: aTexto(new Date(Date.now() + desfase.current)) }]);
     const mio = siguiente.current--;
     let llego = false; // el servidor ya lo guardó
     setBorrador('');
@@ -123,7 +123,7 @@ export function Charla({ prueba = false, agente, saludo, aviso, hoy, cabecera }:
       } else if (e.tipo === 'texto') {
         const nuevo = !recibido;
         const todo = (recibido += e.texto);
-        if (nuevo) anadir(globo, 'agente', todo);
+        if (nuevo) anadir(globo, 'agente', todo, e.foto);
         else setMensajes((m) => m.map((x) => (x.id === globo ? { ...x, texto: todo } : x)));
         setEnPausa(false);
         parent.postMessage('kiubo:nuevo', '*');

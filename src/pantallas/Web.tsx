@@ -1,3 +1,5 @@
+import { Icono } from '../componentes/Icono.tsx';
+import chatCircleText from '@iconify-icons/ph/chat-circle-text';
 import { useState } from 'react';
 import { actions } from 'astro:actions';
 import { Banner } from '@astryxdesign/core/Banner';
@@ -11,7 +13,6 @@ import { Link } from '@astryxdesign/core/Link';
 import { Switch } from '@astryxdesign/core/Switch';
 import { Text } from '@astryxdesign/core/Text';
 import { TextInput } from '@astryxdesign/core/TextInput';
-import { ChatBubbleOvalLeftIcon } from '@heroicons/react/24/outline';
 import { useAvisoAlSalir, useCopiar, useEnvio } from '../componentes/Ficha.tsx';
 import { Marco, Pantalla } from '../componentes/Marco.tsx';
 import { faltaEnElAviso } from '../lib/permiso.ts';
@@ -59,7 +60,7 @@ function Contenido({ inicial, sitio, gratis }: { inicial: Agente; sitio: string;
             <VStack gap={1}>
               <Text type="supporting" color="secondary">Así se ve en tu página</Text>
               <span className="boton-web" style={{ background: w.web_color, color: tinta(w.web_color) }}>
-                <ChatBubbleOvalLeftIcon width={22} aria-hidden="true" />{w.web_titulo || 'Escríbenos'}
+                <Icono icon={chatCircleText} size={22} />{w.web_titulo || 'Escríbenos'}
               </span>
             </VStack>
           </HStack>

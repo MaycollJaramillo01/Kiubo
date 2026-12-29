@@ -9,13 +9,12 @@
     for (const [k, v] of Object.entries(atributos)) e.setAttribute(k, v);
     return e;
   };
-  const icono = (d) => {
-    const s = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
-    const p = document.createElementNS('http://www.w3.org/2000/svg', 'path');
-    for (const [k, v] of Object.entries({ viewBox: '0 0 24 24', width: 22, height: 22, fill: 'none', stroke: 'currentColor', 'stroke-width': 2, 'stroke-linecap': 'round', 'stroke-linejoin': 'round', 'aria-hidden': 'true' })) s.setAttribute(k, v);
-    p.setAttribute('d', d);
-    s.append(p);
-    return s;
+  const icono = ({ width, height, body }) => {
+    const svg = new DOMParser().parseFromString(
+      `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${width} ${height}" width="22" height="22" aria-hidden="true" focusable="false">${body}</svg>`,
+      'image/svg+xml'
+    );
+    return document.importNode(svg.documentElement, true);
   };
 
   function montar() {
@@ -45,7 +44,7 @@
     let marco;
     const pintar = (abierto) => {
       texto.textContent = abierto ? 'Cerrar' : KIUBO.titulo;
-      boton.replaceChildren(icono(abierto ? 'M6 6l12 12M18 6L6 18' : 'M21 12a8 8 0 0 1-8 8H4l1.8-3.2A8 8 0 1 1 21 12z'), texto, punto);
+      boton.replaceChildren(icono(abierto ? KIUBO.iconos.cerrar : KIUBO.iconos.chat), texto, punto);
       boton.setAttribute('aria-expanded', String(abierto));
       boton.removeAttribute('aria-label');
     };

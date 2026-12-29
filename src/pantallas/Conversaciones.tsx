@@ -1,3 +1,5 @@
+import { Icono } from '../componentes/Icono.tsx';
+import arrowLeft from '@iconify-icons/ph/arrow-left';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { actions } from 'astro:actions';
 import { AlertDialog } from '@astryxdesign/core/AlertDialog';
@@ -8,7 +10,6 @@ import { ChatComposer, ChatLayout } from '@astryxdesign/core/Chat';
 import { EmptyState } from '@astryxdesign/core/EmptyState';
 import { Heading } from '@astryxdesign/core/Heading';
 import { useMediaQuery } from '@astryxdesign/core/hooks';
-import { Icon } from '@astryxdesign/core/Icon';
 import { IconButton } from '@astryxdesign/core/IconButton';
 import { HStack, Layout, LayoutContent, LayoutHeader, LayoutPanel, VStack } from '@astryxdesign/core/Layout';
 import { Link } from '@astryxdesign/core/Link';
@@ -19,7 +20,6 @@ import { SegmentedControl, SegmentedControlItem } from '@astryxdesign/core/Segme
 import { Selector } from '@astryxdesign/core/Selector';
 import { Text } from '@astryxdesign/core/Text';
 import { Token } from '@astryxdesign/core/Token';
-import { ArrowLeftIcon } from '@heroicons/react/24/outline';
 import { useEnvio } from '../componentes/Ficha.tsx';
 import { Hilo } from '../componentes/Hilo.tsx';
 import { Marco } from '../componentes/Marco.tsx';
@@ -150,7 +150,7 @@ function Contenido({ inicial, abiertaInicial, hoy, contar }: { inicial: Conversa
         <LayoutHeader hasDivider>
           <HStack hAlign="between" vAlign="center" gap={2} wrap="wrap">
             <HStack gap={1} vAlign="center">
-              {estrecho ? <IconButton label="Volver a la lista" variant="ghost" icon={<Icon icon={ArrowLeftIcon} />} onClick={() => abrir(null)} /> : null}
+              {estrecho ? <IconButton label="Volver a la lista" variant="ghost" icon={<Icono icon={arrowLeft} />} onClick={() => abrir(null)} /> : null}
               <Heading level={estrecho ? 1 : 2}>{nombre(v)}</Heading>
             </HStack>
             <HStack gap={2} vAlign="center">

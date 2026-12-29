@@ -23,6 +23,7 @@ export function Hilo({ mensajes, yo, cliente, agente = 'Agente', hoy, pensando, 
         ) : (
           <ChatMessage key={m.id} aria-label={`Mensaje de ${nombres[m.autor]}`} sender={(m.autor === 'cliente') === (yo === 'cliente') ? 'user' : 'assistant'} name={nombres[m.autor]}>
             <ChatMessageBubble metadata={<ChatMessageMetadata timestamp={dia(m.creado) === dia(hoy) ? hora(m.creado) : `${cuando(m.creado, hoy)}, ${hora(m.creado)}`} />}>
+              {m.foto && <a href={m.foto} target="_blank" rel="noreferrer"><img src={m.foto} alt={m.texto} loading="lazy" referrerPolicy="no-referrer" style={{ maxWidth: '100%', maxHeight: '18rem', objectFit: 'contain' }} /></a>}
               <Text style={{ whiteSpace: 'pre-wrap' }}>{m.texto}</Text>
             </ChatMessageBubble>
           </ChatMessage>
