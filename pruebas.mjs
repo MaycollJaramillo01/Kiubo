@@ -246,11 +246,11 @@ const pruebas = {
     // Había dicho «de la noche». Al pedir después las 10 de otro día, el agente no la veía y contestaba que no había.
     const id = await nueva();
     const otro = sumarDias(manana, 9);
-    guion.push(dice('A esa hora ya cerramos.'), { usa: [['ver_horarios', { dia: otro, parte: 'cualquiera' }]] }, dice('Sí se puede.'));
+    guion.push(dice('A esa hora ya cerramos.'), { usa: [['ver_horarios', { dia: otro, hora: '10:00', parte: 'cualquiera' }]] }, dice('Sí se puede.'));
     await hablar(id, 'mañana a las 9 de la noche');
     await hablar(id, `no puedo. ¿y el ${Number(otro.slice(8))} a las 10?`);
     const visto = JSON.parse(recibido.at(-1).messages.findLast((m) => m.role === 'tool').content);
-    assert.ok(visto.libres.includes('10:00') && /las 10:00 a\. m\., y ese día está libre/.test(visto.consejo));
+    assert.ok(visto.libres.includes('10:00') && /^A las 10:00 a\. m\. se puede/.test(visto.consejo));
   },
   async 'festivos: son los de Colombia, y ese día no reserva'() {
     assert.equal(festivos(2027).join(' '), '2027-01-01 2027-01-11 2027-03-22 2027-03-25 2027-03-26 2027-05-01 2027-05-10 2027-05-31 2027-06-07 2027-07-05 2027-07-12 2027-07-20 2027-08-07 2027-08-16 2027-10-18 2027-11-01 2027-11-15 2027-12-08 2027-12-25');
@@ -317,7 +317,7 @@ const pruebas = {
   },
   async 'agente: contesta con su herramienta, y no antes de saber cómo salió la acción'() {
     const id = await nueva();
-    guion.push({ usa: [['responder', { chat: 'Hola «Ana»:\n¿te "sirve"? **Sí** 😀' }]] });
+    guion.push({ usa: [['responder', { chat: 'Hola «Ana»:\n¿te \\"sirve\\"? **Sí** 😀' }]] });
     const e = await hablar(id, 'Hola');
     assert.equal(e.filter((x) => x.tipo === 'texto').length, 1);
     assert.equal((await datos.leerMensajes(id)).at(-1).texto, 'Hola «Ana»:\n¿te "sirve"? Sí');
@@ -511,10 +511,10 @@ const pruebas = {
     assert.deepEqual(await lista(), [['Iris Paz', `${d}T16:00`, 'pendiente']], 'hay que volver a confirmarla');
 
     // Si no está claro que quiere otra además, se le pregunta. Y si la hora que dijo está libre, no se le ofrecen otras.
-    guion.push({ usa: [['ver_horarios', { dia: d }]] }, { usa: [['agendar_cita', { titulo: 'Corte', inicio: `${d}T17:00` }]] }, dice('¿La cambio o te aparto otra?'));
+    guion.push({ usa: [['ver_horarios', { dia: d, hora: '17:00' }]] }, { usa: [['agendar_cita', { titulo: 'Corte', inicio: `${d}T17:00` }]] }, dice('¿La cambio o te aparto otra?'));
     await hablar(id, 'A las 5 de la tarde');
     assert.match(respuesta().error, /ya tiene cita el .* si quiere cambiarla o reservar otra/);
-    assert.match(recibido.at(-1).messages.find((m) => m.role === 'tool').content, /las 5:00 p\. m\., y ese día está libre/);
+    assert.match(recibido.at(-1).messages.find((m) => m.role === 'tool').content, /A las 5:00 p\. m\. se puede/);
     assert.equal((await lista()).length, 1);
 
     // Tampoco se mueve a una hora que no eligió, ni encima de otra cita. Media hora más tarde no choca consigo misma.
@@ -722,8 +722,10 @@ const pruebas = {
     assert.deepEqual([guardado, reservada.agendada], [{ guardado: true }, true]);
     const contacto = await datos.leerContacto((await datos.leerConversacion(id)).contacto_id);
     assert.equal(contacto.notas, '¿Es tu primera vez? → Sí');
-    const [horas] = await pedir(['ver_horarios', { dia: pasado }]);
+    const [horas, sinPedir] = await pedir(['ver_horarios', { dia: pasado, hora: '10:00' }], ['ver_horarios', { dia: pasado, hora: 'ninguna' }]);
     assert.ok(!horas.libres.includes('10:00') && horas.libres.includes('11:00'));
+    assert.match(horas.consejo, /^A las 10:00 a\. m\. no se puede\. Ese horario está ocupado/, 'si la hora que quiere está ocupada, se lo dice: con solo la lista, a veces contestaba que estaba libre');
+    assert.match(sinPedir.consejo, /^Al proponer/);
     await pedir(['guardar_contacto', { nombre: 'Eva', respuestas: [{ pregunta: '¿Es tu primera vez?', respuesta: 'No' }] }]);
     assert.equal((await datos.leerContacto(contacto.id)).notas, '¿Es tu primera vez? → No', 'corrige sin duplicar');
     assert.match(recibido.at(-1).messages[0].content, /no lo vuelvas a pedir: nombre: Eva; teléfono/);

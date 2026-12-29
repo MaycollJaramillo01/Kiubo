@@ -48,8 +48,9 @@ const herramientasDe = (a: Agente, citas: Cita[]) => [
     ? [
         herramienta('ver_horarios', 'Consulta qué horas hay libres para una cita. Úsala antes de proponer una hora. Si la persona ya dijo el día y la hora, no hace falta: usa agendar_cita.', {
           dia: texto('Día con el formato AAAA-MM-DD'),
+          hora: texto('La hora que quiere ahora, según toda la conversación, con el formato HH:MM en 24 horas. Si no nombró una o le da igual: «ninguna»'),
           parte: { ...texto('Qué parte del día le sirve ahora, según toda la conversación. Si nombró una hora, cambió de idea o le da igual: «cualquiera»'), enum: [...PARTES.map((p) => p.nombre), 'cualquiera'] },
-        }, ['dia', 'parte']),
+        }, ['dia', 'hora', 'parte']),
         herramienta('agendar_cita', 'Reserva una cita cuando la persona ya eligió día y hora. Comprueba sola si esa hora está libre y guarda los datos que dio.', {
           titulo: texto('Motivo de la cita, en pocas palabras'),
           inicio: texto('Fecha y hora con el formato AAAA-MM-DDTHH:MM, en 24 horas'),
@@ -246,7 +247,15 @@ export async function ejecutar(a: Agente, conversacion: number, { function: f }:
   const horas = (inicio: string) => buscarHoras(a, inicio, PARTES.find((p) => inicio.slice(11, 16) < p.a)?.nombre); // cerca de la hora que pidió
   // Al reservar se despedía y se la pasaba al equipo: si después el cliente preguntaba algo, nadie le contestaba.
   const sigues = a.pasa_a_persona ? ' El equipo la confirma desde su calendario. Si no pidió nada más que tú no puedas hacer, en «sigue» pon «la persona»: lo que escriba después se lo contestas tú.' : '';
-  // Por qué no se puede a esa hora. «salvo»: la cita que se está moviendo, que no choca consigo misma.
+  // Por qué no hay espacio a esa hora. «salvo»: la cita que se está moviendo, que no choca consigo misma.
+  // La misma cuenta al mirar y al reservar: con solo la lista de horas libres, a veces decía que sí a una ocupada.
+  const noHay = async (inicio: string, minutos: number, salvo = 0) =>
+    inicio <= ahora() ? 'Esa hora ya pasó.'
+    : (await citaQueChoca(inicio, minutos, salvo)) ? 'Ese horario está ocupado. Ofrece otro sin dar detalles de la otra cita.'
+    : esFestivo(inicio) ? `El ${fechaLarga(inicio)} es festivo: ese día no reservas tú. Si tus instrucciones dicen que se cierra, díselo. Propón otro día.`
+    : !abierto(a, inicio, minutos) ? `A esa hora no se atiende. Horario: ${horarioEnTexto(a)}.`
+    : inicio < primeraReserva(a) ? `Hay que reservar con ${a.anticipacion} horas de anticipación.`
+    : '';
   const problema = async (inicio: string, minutos: number, salvo = 0) => {
     if (inicio <= ahora()) return { error: 'Esa hora ya pasó. Pide otra.' };
     const charla = await leerMensajes(conversacion);
@@ -255,10 +264,8 @@ export async function ejecutar(a: Agente, conversacion: number, { function: f }:
     const pregunta = `usa responder para preguntarle si le sirve el ${cuandoEs({ inicio })} y espera su respuesta.`;
     // A veces se equivoca de fecha. Va primero: con el motivo de ese otro día («es festivo»), le decía al cliente que el suyo no se podía.
     if (falta === 'día' && hablaron) return { error: `No se reservó: pusiste el ${fechaLarga(inicio)}, y el último día del que hablaron es ${hablaron}. Es un error de fecha: repite ahora con la correcta. Solo si pidió otro día con otras palabras, ${pregunta}` };
-    if (await citaQueChoca(inicio, minutos, salvo)) return { error: 'Ese horario está ocupado. Ofrece otro sin dar detalles de la otra cita.', ...(await horas(inicio)) };
-    if (esFestivo(inicio)) return { error: `El ${fechaLarga(inicio)} es festivo: ese día no reservas tú. Si tus instrucciones dicen que se cierra, díselo. Propón otro día.`, ...(await horas(inicio)) };
-    if (!abierto(a, inicio, minutos)) return { error: `A esa hora no se atiende. Horario: ${horarioEnTexto(a)}.`, ...(await horas(inicio)) };
-    if (inicio < primeraReserva(a)) return { error: `Hay que reservar con ${a.anticipacion} horas de anticipación.`, ...(await horas(inicio)) };
+    const no = await noHay(inicio, minutos, salvo);
+    if (no) return { error: no, ...(await horas(inicio)) };
     // El modelo a veces reserva la siguiente hora libre sin preguntar: solo vale el día y la hora que el cliente dijo o aceptó.
     if (falta === 'día') return { error: `No se reservó: el cliente no ha elegido ese día. Para eso, ${pregunta}` };
     if (falta) return { error: 'No se reservó: el cliente no ha elegido esa hora. Usa responder para decirle la fecha y dos o tres horas libres, y pregúntale cuál quiere.', ...(await horas(inicio)) };
@@ -312,10 +319,11 @@ export async function ejecutar(a: Agente, conversacion: number, { function: f }:
     const pedido = normalizar(`${limpio(d.dia, 10)}T12:00`);
     if (!pedido) return { resultado: { error: 'Día no válido. Usa el formato AAAA-MM-DD.' } };
     const hay = await buscarHoras(a, dia(pedido) < dia(ahora()) ? ahora() : pedido, d.parte);
-    // Si la hora que dijo está libre, sobra ofrecerle otras.
-    const dichas = (await leerMensajes(conversacion)).filter((m) => m.autor === 'cliente').map((m) => nombra(m).horas).findLast((h) => h.length);
-    const suya = 'fecha' in hay && hay.fecha === dia(pedido) ? dichas?.find((h) => hay.libres.includes(h)) : undefined;
-    return { resultado: { ...hay, consejo: suya ? `El cliente ya dijo una hora, las ${hora(`${dia(pedido)}T${suya}`)}, y ese día está libre: no le ofrezcas otras. Si ya eligió el día, haz la reserva o el cambio.` : 'Si nombró una hora, mira en «libres» si la hay. Al proponer, di el día y solo las horas de «ofrece», no la lista entera.' } };
+    const pide = normalizar(`${dia(pedido)}T${limpio(d.hora, 5)}`); // «ninguna» no es una hora
+    const no = pide && (await noHay(pide, a.minutos));
+    return { resultado: { ...hay, consejo: no ? `A las ${hora(pide)} no se puede. ${no} Díselo y propón las de «ofrece».`
+      : pide ? `A las ${hora(pide)} se puede: no le ofrezcas otras. Si pidió la cita para ese día, haz ya la reserva o el cambio, sin pedirle que lo confirme.`
+      : 'Al proponer, di el día y solo las horas de «ofrece», no la lista entera.' } };
   }
 
   if (f.name === 'agendar_cita' && a.agenda_citas) {
@@ -502,7 +510,7 @@ export async function* atender(conversacion: number, corte: AbortSignal, mensaje
       // Una cosa es decidir qué contestar, que es del modelo, y otra comprobarlo. Si algo no se sostiene, se le dice qué es y lo corrige él.
       const contesta: Llamada = llamadas[0] ?? { id: 'suelto', type: 'function', function: { name: 'responder', arguments: JSON.stringify({ chat: suelto }) } };
       const r = JSON.parse(contesta.function.arguments) ?? {};
-      const dice = limpio(r.chat, 4000).replace(a.emojis ? /\*/g : /[*\p{Extended_Pictographic}\u{FE0F}\u{200D}]/gu, '').trim();
+      const dice = limpio(r.chat, 4000).replace(a.emojis ? /[*\\]/g : /[*\\\p{Extended_Pictographic}\u{FE0F}\u{200D}]/gu, '').trim();
       const escrito = [mensajes[0].content, ...resultados, ...de('persona')].join('\n');
       const falta = limpio(r.no_esta, 300);
       const idioma = limpio(r.idioma, 2).toLowerCase() || 'es';
